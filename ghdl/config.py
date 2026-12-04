@@ -1,0 +1,305 @@
+"""Configuration file support (``ghdl.toml``).
+
+Precedence is always: **command line > config file > built-in default**.
+
+The file is deliberately tiny and TOML-based; Python 3.10 users get a small
+fallback parser for the subset this project writes, so ``ghdl`` stays
+dependency-free on every supported interpreter.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+from . import paths
+
+try:  # Python >= 3.11
+    import tomllib as _toml
+except ModuleNotFoundError:  # pragma: no cover - exercised on 3.10 only
+    _toml = None
+
+FILENAME = "ghdl.toml"
+
+DEFAULTS = {
+    "mirrors": [],
+    "mirror_strategy": "failover",
+    "pin": "",
+    "threads": "auto",
+    "verify": "size",
+    "order": "size-asc",
+    "name_policy": None,          # None -> platform default (see validate)
+    "lang": "",
+    "tui": True,
+    "chunk_size": 0,
+    "chunk_threads": 4,
+    "timeout": 60.0,
+    "retries": 6,
+    "rotate_every": 0,
+}
+
+# config key -> CLI attribute name (``--mirror`` is singular on purpose)
+ARG_NAMES = {
+    "mirrors": "mirror",
+    "mirror_strategy": "mirror_strategy",
+    "pin": "pin",
+    "threads": "threads",
+    "verify": "verify",
+    "order": "order",
+    "name_policy": "name_policy",
+    "chunk_size": "chunk_size",
+    "chunk_threads": "chunk_threads",
+    "timeout": "timeout",
+    "retries": "retries",
+    "rotate_every": "rotate_every",
+    "lang": "lang",
+    "tui": "tui",
+}
+
+ENUMS = {
+    "verify": ("none", "size", "sha1"),
+    "lang": ("", "en", "zh"),
+    "order": ("size-asc", "size-desc", "path"),
+    "name_policy": ("keep", "fullwidth", "skip", "raise"),
+    "mirror_strategy": ("failover", "rotate", "pin"),
+}
+
+BOOL_KEYS = ("tui",)
+
+
+class ConfigError(ValueError):
+    """Malformed or contradictory configuration."""
+
+
+def user_config_path() -> Path:
+    if sys.platform == "win32":
+        base = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming")
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support"
+    else:
+        base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    return base / "ghdl" / FILENAME
+
+
+def candidates() -> list[Path]:
+    """Where a config file is looked for, in order."""
+    return [Path.cwd() / FILENAME, user_config_path()]
+
+
+def discover() -> Path | None:
+    for path in candidates():
+        if path.is_file():
+            return path
+    return None
+
+
+def load(path: str | None = None) -> tuple[dict, Path | None]:
+    """Return ``(settings, source)``; ``settings`` already validated."""
+    if path:
+        target = Path(path).expanduser()
+        if not target.is_file():
+            raise ConfigError("config file not found: %s" % target)
+        text = target.read_text(encoding="utf-8")
+        return validate(parse(text)), target
+    found = discover()
+    if found is None:
+        return validate({}), None
+    return validate(parse(found.read_text(encoding="utf-8"))), found
+
+
+# ------------------------------------------------------------------ parsing
+def parse(text: str) -> dict:
+    if _toml is not None:
+        try:
+            return _toml.loads(text)
+        except Exception as exc:  # noqa: BLE001 - reported as ConfigError
+            raise ConfigError("invalid TOML: %s" % exc) from exc
+    return _mini_toml(text)  # pragma: no cover - Python 3.10 only
+
+
+def _parse_value(raw: str):
+    value = raw.strip()
+    if value.startswith("[") and value.endswith("]"):
+        inner = value[1:-1].strip()
+        if not inner:
+            return []
+        return [_parse_value(part) for part in _split_list(inner)]
+    if value[:1] in ("'", '"'):
+        quote = value[0]
+        if not value.endswith(quote) or len(value) < 2:
+            raise ConfigError("unterminated string: %r" % raw)
+        return value[1:-1]
+    low = value.lower()
+    if low in ("true", "false"):
+        return low == "true"
+    try:
+        return int(value)
+    except ValueError:
+        pass
+    try:
+        return float(value)
+    except ValueError:
+        raise ConfigError("unsupported value: %r" % raw) from None
+
+
+def _split_list(inner: str) -> list[str]:
+    parts, current, quote = [], [], None
+    for char in inner:
+        if quote:
+            current.append(char)
+            if char == quote:
+                quote = None
+        elif char in "\"'":
+            quote = char
+            current.append(char)
+        elif char == ",":
+            parts.append("".join(current))
+            current = []
+        else:
+            current.append(char)
+    if current:
+        parts.append("".join(current))
+    return [part for part in (p.strip() for p in parts) if part]
+
+
+def _mini_toml(text: str) -> dict:  # pragma: no cover - Python 3.10 only
+    data: dict = {}
+    for number, line in enumerate(text.splitlines(), 1):
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if stripped.startswith("[") and stripped.endswith("]"):
+            continue  # sections are flattened: keys live at the top level
+        key, sep, raw = stripped.partition("=")
+        if not sep:
+            raise ConfigError("line %d: expected key = value" % number)
+        key = key.strip().strip('"')
+        raw = raw.split("#", 1)[0].strip()
+        data[key] = _parse_value(raw)
+    return data
+
+
+# --------------------------------------------------------------- validation
+def validate(raw: dict) -> dict:
+    settings = dict(DEFAULTS)
+    for key, value in (raw or {}).items():
+        if key not in DEFAULTS:
+            raise ConfigError("unknown config key %r (known: %s)"
+                              % (key, ", ".join(sorted(DEFAULTS))))
+        settings[key] = value
+
+    # Platform default: Windows has to rewrite names, POSIX must not touch them.
+    if settings["name_policy"] is None:
+        settings["name_policy"] = paths.default_name_policy()
+
+    for key, allowed in ENUMS.items():
+        if settings[key] not in allowed:
+            raise ConfigError("config %s must be one of %s, got %r"
+                              % (key, ", ".join(allowed), settings[key]))
+
+    mirrors = settings["mirrors"]
+    if isinstance(mirrors, str):
+        mirrors = [mirrors]
+    if not isinstance(mirrors, (list, tuple)):
+        raise ConfigError("config mirrors must be a list of strings")
+    settings["mirrors"] = [str(item) for item in mirrors]
+
+    threads = settings["threads"]
+    if threads != "auto":
+        try:
+            threads = int(threads)
+        except (TypeError, ValueError):
+            raise ConfigError("config threads must be a number or 'auto'") from None
+        if threads < 1:
+            raise ConfigError("config threads must be >= 1")
+    settings["threads"] = threads
+
+    for key in ("chunk_size", "chunk_threads", "retries", "rotate_every"):
+        try:
+            settings[key] = int(settings[key])
+        except (TypeError, ValueError):
+            raise ConfigError("config %s must be an integer" % key) from None
+        if settings[key] < 0:
+            raise ConfigError("config %s must be >= 0" % key)
+
+    try:
+        settings["timeout"] = float(settings["timeout"])
+    except (TypeError, ValueError):
+        raise ConfigError("config timeout must be a number") from None
+    if settings["timeout"] <= 0:
+        raise ConfigError("config timeout must be > 0")
+
+    for key in BOOL_KEYS:
+        settings[key] = bool(settings[key])
+
+    if not isinstance(settings["pin"], str):
+        raise ConfigError("config pin must be a string")
+    return settings
+
+
+# ------------------------------------------------------------------ helpers
+def apply(args) -> list[str]:
+    """Fill unset CLI options from config/defaults; return what came from config."""
+    if getattr(args, "no_config", False):
+        settings, source = validate({}), None
+    else:
+        settings, source = load(getattr(args, "config", None))
+    used: list[str] = []
+    for key, attr in ARG_NAMES.items():
+        if getattr(args, attr, None) is None:
+            setattr(args, attr, settings[key])
+            if source is not None:
+                used.append(key)
+    if getattr(args, "pin", None) and not getattr(args, "mirror_strategy", None):
+        args.mirror_strategy = "pin"
+    args.config_source = str(source) if source else ""
+    return used
+
+
+def write_template(path: str) -> Path:
+    target = Path(path).expanduser()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(TEMPLATE, encoding="utf-8")
+    return target
+
+
+TEMPLATE = """# ghdl configuration — everything here is optional.
+# Precedence: command line > this file > built-in defaults.
+
+# Mirrors to use, in the order you want them tried.  Each entry is either a
+# built-in name or "name=URL_TEMPLATE" (the template must contain {path}).
+# Built-ins: gh-proxy.org, gh-proxy.com, ghm.078465.xyz, direct, jsdelivr
+mirrors = [
+    "gh-proxy.org",
+    "gh-proxy.com",
+]
+
+# failover = fastest healthy mirror wins (default)
+# rotate   = spread files across healthy mirrors, in list order
+# pin      = use only `pin` below, ignore measurements
+mirror_strategy = "failover"
+pin = ""
+
+# Workers: a number, or "auto" to hill-climb between 8 and 64 connections.
+threads = "auto"
+
+# Existing-file check: none | size | sha1
+verify = "size"
+
+# Download order: size-asc | size-desc | path
+order = "size-asc"
+
+# Windows-illegal names: fullwidth | skip | raise
+name_policy = "fullwidth"
+
+# Split single files across connections (0 disables; needs Range support).
+chunk_size = 0
+chunk_threads = 4
+
+# Switch to the next mirror after this many bytes (0 disables).
+rotate_every = 0
+
+timeout = 60.0
+retries = 6
+"""

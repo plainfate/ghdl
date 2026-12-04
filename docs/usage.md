@@ -1,0 +1,219 @@
+# 命令说明
+
+七个命令：`get`（下载）、`verify`（校验）、`list`（看目录）、`mirrors`（测镜像）、
+`doctor`（体检）、`attach`（补 git 元数据）、`init`（生成配置）。
+
+所有命令都支持 `--lang zh|en`（默认中文）和 `--help`；`--help-all` 看全部参数。
+
+---
+
+## get —— 下载
+
+```powershell
+ghdl get owner/repo                 # 下到 ./<仓库名>
+ghdl get owner/repo -o D:\data\x    # 指定目录
+ghdl get https://github.com/owner/repo   # 也接受完整链接
+ghdl get owner/repo@v1.2.0          # 指定分支/tag/提交
+```
+
+### 选文件
+
+| 参数 | 说明 | 例子 |
+|---|---|---|
+| `--include` | 逗号分隔的通配符；不含 `/` 时匹配**文件名**，含 `/` 时匹配**完整路径** | `--include "*.pdf,*.md"` |
+| `--exclude` | 同上，用于跳过 | `--exclude "*.7z*,*.zip"` |
+| `--min-size` / `--max-size` | 按字节过滤 | `--min-size 1000000` |
+| `--limit` | 只处理前 N 个文件（测试用） | `--limit 20` |
+
+### 下载行为
+
+| 参数 | 默认 | 说明 |
+|---|---|---|
+| `-o, --dest` | `./<仓库名>` | 目标目录 |
+| `--threads` | `auto` | 并发数；数字则固定，`auto` 在 8–64 之间自动爬 |
+| `--verify` | `size` | 已有文件的判定：`none`（只存在）/`size`（大小一致）/`sha1`（内容一致） |
+| `--yes` | 关 | 跳过开始前的确认 |
+| `--dry-run` | 关 | 只打印计划 |
+| `--retry-failed` | 关 | 只重试 `DEST/.ghdl/failed.txt` 里的文件 |
+| `--quiet` | 关 | 不输出进度 |
+| `--log FILE` | 无 | 进度同时追加写入文件（5 MiB 轮转） |
+| `--order` | `size-asc` | 下载顺序：`size-asc` / `size-desc` / `path` |
+
+### 镜像
+
+| 参数 | 说明 |
+|---|---|
+| `--mirror NAME=URL` | 添加镜像，可重复。内置名直接用（`gh-proxy.org`）；自定义模板必须含 `{path}`，可用 `{owner}`/`{repo}`/`{ref}` |
+| `--mirror-strategy` | `failover`（谁快用谁，默认）/ `rotate`（轮流）/ `pin`（只用指定的） |
+| `--pin NAME` | 只用这个镜像 |
+| `--no-probe` | 跳过探测，直接按配置顺序用（启动更快，但可能踩到死镜像） |
+| `--rotate-every BYTES` | 在 `rotate` 策略下，每下这么多字节换一个镜像 |
+
+### 界面
+
+| 参数 | 说明 |
+|---|---|
+| `--no-tui` | 强制逐行日志（CI、录制日志时用） |
+| `--tui-exit-after SECONDS` | 完成后 N 秒自动离开全屏（0 = 等你按键） |
+| `--lang zh\|en` | 界面语言 |
+
+### 高级
+
+`--token`（或环境变量 `GITHUB_TOKEN`）、`--api-mirror`（API 被墙时指向反代）、
+`--cache-dir` / `--no-cache`（目录树缓存，默认 `%TEMP%\ghdl-cache`，24 小时过期）、
+`--timeout`、`--retries`、`--chunk-size` / `--chunk-threads`（大文件切块，需镜像支持 Range）、
+`--name-policy`（`keep`/`fullwidth`/`skip`/`raise`）、`--control-file`、`--config` / `--no-config`。
+
+### 例子
+
+```powershell
+# 只下 PDF，跳过 7z 分卷，10 MB 以上
+ghdl get owner/repo --include "*.pdf" --exclude "*.7z*" --min-size 10000000
+
+# 固定 32 并发，静默下载，写日志
+ghdl get owner/repo --threads 32 --quiet --log D:\logs\repo.log
+
+# 只用某个镜像，跳过探测
+ghdl get owner/repo --mirror gh-proxy.org --pin gh-proxy.org --no-probe
+
+# 上次有 12 个文件失败，只补这些
+ghdl get owner/repo --retry-failed
+```
+
+---
+
+## verify —— 校验
+
+```powershell
+ghdl verify owner/repo -d <目录>                  # 比大小（快）
+ghdl verify owner/repo -d <目录> --verify sha1    # 比内容（慢，等价 git hash-object）
+ghdl verify owner/repo -d <目录> --threads 16     # 并行哈希
+ghdl verify owner/repo -d <目录> --json           # 机器可读
+```
+
+输出：
+
+```
+已检查 8378 个文件：8377 个正常（19.5 GiB），1 个有问题，用时 41.2 秒
+  缺失        D 政治经济学/1-50.docx (87.6 KiB)
+```
+
+`--json` 输出：
+
+```json
+{"checked": 8378, "ok": 8377, "problems": [{"state": "missing", "path": "...", "size": 89685}]}
+```
+
+`state` 取值：`missing`（缺失）、`size`（大小不符）、`sha`（内容不符）。
+
+---
+
+## list —— 看目录（不下载）
+
+```powershell
+ghdl list owner/repo                       # 路径 + 大小
+ghdl list owner/repo --include "*.md"      # 只看 markdown
+ghdl list owner/repo --json                # path/size/sha
+```
+
+---
+
+## mirrors —— 测镜像
+
+```powershell
+ghdl mirrors                    # 列出内置镜像
+ghdl mirrors owner/repo         # 用真实文件实测每个镜像
+ghdl mirrors owner/repo --json  # 机器可读
+```
+
+输出示例：
+
+```
+用 A5 张春桥/…报告.pdf（575.2 KiB）探测：
+
+gh-proxy.org       正常           149.4 KB/s  分块=True
+gh-proxy.com       正常           122.1 KB/s  分块=True
+ghm.078465.xyz     正常           101.1 KB/s  分块=True
+direct             不可用           0.0 KB/s  分块=False
+jsdelivr           不可用           0.0 KB/s  分块=False HTTP 403
+```
+
+`分块=True` 表示该镜像支持 `Range`，可以用 `--chunk-size` 把一个文件切块并行。
+
+---
+
+## doctor —— 体检
+
+```powershell
+ghdl doctor                 # 只查本地：Python、git、配置、磁盘
+ghdl doctor owner/repo      # 再加上 API 端点与每个镜像的实测
+```
+
+每项都会给"下一步"。退出码：`0` 没问题，`1` 有 FAIL 项。
+
+---
+
+## attach —— 补 git 元数据
+
+```powershell
+ghdl attach owner/repo -d <目录>
+ghdl attach owner/repo -d <目录> --remote https://gh-proxy.org/https://github.com/owner/repo.git
+ghdl attach owner/repo -d <目录> --force --yes    # 替换已有的 .git，不确认
+```
+
+完成后 `git status` 干净、`git log` 有完整历史。原理与注意事项见 [attach.md](attach.md)。
+
+---
+
+## init —— 生成配置
+
+```powershell
+ghdl init                 # 写 ./ghdl.toml
+ghdl init D:\cfg\x.toml   # 指定路径
+ghdl init --force         # 覆盖
+```
+
+优先级：**命令行 > `ghdl.toml` > 内置默认**。配置文件位置：当前目录的 `ghdl.toml`，
+或用户目录（Windows `%APPDATA%\ghdl\ghdl.toml`，Linux/macOS `~/.config/ghdl/ghdl.toml`）。
+
+---
+
+## 退出码
+
+| 码 | 含义 |
+|---|---|
+| `0` | 成功 |
+| `1` | 有文件失败（或校验发现问题、doctor 有 FAIL） |
+| `2` | 参数/配置错误，或仓库不存在 |
+| `3` | 没有可用镜像 |
+| `4` | 磁盘空间不足 |
+| `130` | 被 Ctrl+C 中断（`.part` 保留，重跑可续） |
+
+---
+
+## 目录里会多出什么
+
+```
+DEST/
+├── …                    下载的文件（保持仓库原结构）
+└── .ghdl/
+    ├── failed.txt       失败清单：路径<TAB>原因
+    ├── renamed.txt      被改名的文件对照（Windows）
+    └── control          运行中写命令的小文件
+```
+
+`.ghdl/` 会被 `attach` 自动加进 `.git/info/exclude`，不会出现在 `git status` 里。
+
+### 运行中改参数
+
+下载时在另一个窗口写这个文件，2 秒内生效：
+
+```powershell
+Set-Content DEST\.ghdl\control "switch gh-proxy.com"   # 换镜像
+Set-Content DEST\.ghdl\control "strategy rotate"       # 轮流用
+Set-Content DEST\.ghdl\control "threads 16"            # 改并发
+Set-Content DEST\.ghdl\control "pause"                 # 暂停
+Set-Content DEST\.ghdl\control "resume"                # 继续
+```
+
+每行执行一次后文件会被清空，所以不会重复触发。

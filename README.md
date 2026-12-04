@@ -1,0 +1,163 @@
+# ghdl
+
+**给"下不动 GitHub"的人用的并行下载器。**
+
+GitHub 直连不通时，大家会走公益反代（gh-proxy 之类）。但反代对**每条连接**限速到约 0.1 MB/s，
+所以 `git clone` 一个 19.5 GB 的仓库要 50 小时。`ghdl` 换个思路：**把仓库当成几千个独立文件并行拉**，
+同样的仓库 42 分钟下完，断了能续，下完还能校验。
+
+- 只用 Python 标准库，**零第三方依赖**，Python ≥ 3.10
+- **默认中文**（`--lang en` 切英文）
+- 下载、校验、补 git 元数据，三条命令搞定
+
+---
+
+## 30 秒上手
+
+```powershell
+# 1) 先体检：网络、镜像、磁盘、git 都会检查，并告诉你哪里该修
+python -m ghdl doctor owner/repo
+
+# 2) 下载到 ./<仓库名>（会先问你一次，显示文件数和剩余空间）
+python -m ghdl get owner/repo
+
+# 3) 校验（size 秒级；sha1 会重读全文，等价于 git 的对象校验）
+python -m ghdl verify owner/repo -d <仓库名> --verify sha1
+```
+
+> 想装成 `ghdl` 命令：`pip install -e .`（在项目目录里执行）。
+
+## 常用场景
+
+| 我想…… | 命令 |
+|---|---|
+| 先看看仓库里有什么 | `ghdl list owner/repo --include "*.md"` |
+| 只下 PDF | `ghdl get owner/repo --include "*.pdf"` |
+| 跳过压缩包 | `ghdl get owner/repo --exclude "*.7z*,*.zip"` |
+| 只下大文件 | `ghdl get owner/repo --min-size 10000000` |
+| 先看计划不下 | `ghdl get owner/repo --dry-run` |
+| 断点续传 | 原样再跑一次，已下完的自动跳过 |
+| 只重试上次失败的 | `ghdl get owner/repo --retry-failed` |
+| 看哪个镜像快 | `ghdl mirrors owner/repo` |
+| 加自己的镜像 | `ghdl get owner/repo --mirror mine=https://host/{owner}/{repo}/{ref}/{path}` |
+| 改完想推回 GitHub | `ghdl attach owner/repo -d <仓库名>` |
+| 生成配置文件 | `ghdl init` |
+
+## 全屏界面（默认开启）
+
+在真终端里直接跑 `ghdl get`，会自动进入全屏界面：
+
+```
+ghdl  owner/repo@master                                            下载中  中文
+████████████░░░░░░░░░░░░░░░░░░░░  42.7%   8.35 GiB / 19.55 GiB
+9.10 MB/s   剩余 21m04s   3421/8378 文件   失败 0   并发 64   队列 812
+──────────────────────────────────────────────────────────────────────
+  gh-proxy.org      149.3 KB/s  R   6.2 GiB
+▶ gh-proxy.com      122.1 KB/s  R   —
+──────────────────────────────────────────────────────────────────────
+ 事件
+ 21:04:12  ✓  A 马列毛主义/…pdf  1.2 MiB  gh-proxy.com
+──────────────────────────────────────────────────────────────────────
+s 切镜像  p 暂停  x 取消  q 退出  f 文件  l 日志  +/- 并发  r 重试  ? 帮助
+```
+
+**按键**
+
+| 键 | 作用 |
+|---|---|
+| `s` | 打开镜像列表：`↑↓` 选、`enter` 用、`a` 新增镜像、`esc` 取消 |
+| `S` | 回到自动选最快镜像 |
+| `p` | 暂停 / 继续（正在传的文件会传完） |
+| `x` | 取消（按两次确认） |
+| `r` | 重试失败的文件 |
+| `f` | 文件列表：`↑↓` 滚动、`/` 搜索、`F` 只看失败、`D` 只看未完成、`o` 排序、`enter` 详情、`r` 重试这一个 |
+| `l` | 日志页 |
+| `+` `-` `0` | 并发 +8 / −8 / 回到 8 |
+| `t` | 中英文切换（会记住） |
+| `?` | 帮助 |
+| `q` | 退出（下载中需按两次） |
+
+不想要界面：`--no-tui`；输出被重定向或终端不支持时，会自动退回逐行日志。
+
+## 镜像：默认不用管
+
+`ghdl` 启动时会**并行探测**内置镜像（gh-proxy.org、gh-proxy.com、ghm.078465.xyz、direct、jsdelivr），
+只挑最快的那个用，失败才换。你只需要在两种情况下动手：
+
+```powershell
+# 加一个自己的（模板必须含 {path}）
+python -m ghdl get owner/repo --mirror "mine=https://my.host/{owner}/{repo}/{ref}/{path}"
+
+# 只用某一个 / 轮流用
+python -m ghdl get owner/repo --pin gh-proxy.org
+python -m ghdl get owner/repo --mirror-strategy rotate
+```
+
+想固定下来就写进 `ghdl.toml`（`ghdl init` 生成）：
+
+```toml
+mirrors = ["gh-proxy.org", "mine=https://my.host/{owner}/{repo}/{ref}/{path}"]
+mirror_strategy = "failover"
+threads = "auto"
+```
+
+## 下载完想推回 GitHub？
+
+`ghdl` 默认只下**工作树**（没有 `.git`），这样最快。要能 `commit`/`push`，补一层元数据即可——
+只拉几十 MB 的提交信息，**不会重下文件内容**：
+
+```powershell
+python -m ghdl attach owner/repo -d <仓库名>
+cd <仓库名>
+git status          # 干净
+git log --oneline   # 完整历史
+```
+
+细节和坑（行尾、非法文件名、推到空仓库的代价）见 [docs/attach.md](docs/attach.md)。
+
+## 常见问题
+
+| 现象 | 原因 / 解决 |
+|---|---|
+| `No module named ghdl` | 不在项目目录：`cd` 进去，或 `pip install -e .` |
+| 卡在"正在获取文件列表" | 首次要拉 3 MB 的目录树；之后有缓存（24 小时） |
+| 提示 `pass --token` | 未登录的 GitHub API 每小时 60 次；`--token` 或 `set GITHUB_TOKEN=...` |
+| 速度只有 1 MB/s | 可能开了两个进程互抢；只跑一个，或按 `+` 加并发 |
+| 文件名和仓库不一样 | Windows 不允许 `*`、`:`、结尾空格；对照 `DEST/.ghdl/renamed.txt` |
+| 下载有失败 | 看 `DEST/.ghdl/failed.txt`，然后 `--retry-failed` |
+
+更多见 [docs/troubleshooting.md](docs/troubleshooting.md)。
+
+## 文档
+
+| 文档 | 内容 |
+|---|---|
+| [docs/usage.md](docs/usage.md) | 完整命令与参数说明 |
+| [docs/tui.md](docs/tui.md) | 全屏界面：页面、按键、降级规则 |
+| [docs/attach.md](docs/attach.md) | 给下载好的树补 git 元数据 |
+| [docs/testing.md](docs/testing.md) | 怎么测（自动 / 手动 / 验收清单） |
+| [docs/troubleshooting.md](docs/troubleshooting.md) | 按症状排查 |
+| [docs/goals.md](docs/goals.md) | 目标与验收标准 |
+
+## 为什么不是 `git clone`
+
+| 实测 | 结果 |
+|---|---|
+| 反代单连接限速 | 0.10–0.26 MB/s |
+| `git clone --depth 1` 这个仓库 | 7 分钟收到 **0 字节**（服务端打包 + 代理缓冲） |
+| 64 条并行连接 | 6.9 → 15.5 MB/s |
+| 160 条（两个进程） | 崩到 0.3–1 MB/s（互相踩踏） |
+
+所以：**并行粒度放在文件上**，并发数用测速爬到拐点，而不是死给一个数字。
+
+## 开发
+
+```powershell
+python -m unittest discover -s tests -v     # 105 个测试，不需要联网
+```
+
+目录说明见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+## 许可证
+
+Apache-2.0，见 [LICENSE](LICENSE)。
