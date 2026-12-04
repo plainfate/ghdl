@@ -13,7 +13,7 @@ import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from . import __version__
+from ._version import __version__
 from . import api as api_mod
 from . import messages
 from . import config as config_mod

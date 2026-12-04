@@ -10,6 +10,7 @@
 |---|---|---|
 | `'ghdl' 不是内部或外部命令` | 没装成命令 | `cd` 到项目目录用 `python -m ghdl`，或 `pip install -e .` |
 | `No module named ghdl` | 不在项目目录，也没装 | `cd D:\pdf\ghdl`，或 `pip install -e D:\pdf\ghdl` |
+| `ImportError: cannot import name '__version__' from 'ghdl' (unknown location)` | 仓库文件夹叫 `ghdl`，而你在它的**上一级**运行，Python 把仓库根目录当成了包 | ① 升级到 1.2.1+（已修）；② 或 `cd ghdl` 再运行 |
 | `SyntaxError` / `python 3.9` | 版本太老 | 需要 Python ≥ 3.10 |
 | `ghdl: command not found`（Linux） | `pip install --user` 后 PATH 没有 | 用 `python -m ghdl`，或把 `~/.local/bin` 加进 PATH |
 

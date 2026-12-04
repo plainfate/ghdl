@@ -4,6 +4,15 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.2.1] — 2026-12-05
+
+### Fixed
+- 仓库文件夹与包同名时（例如克隆到 `D:\t3\ghdl` 并在 `D:\t3` 里运行），
+  Python 会把仓库根目录当成命名空间包，导致
+  `ImportError: cannot import name '__version__' from 'ghdl'`。
+  版本号现在放在 `ghdl/_version.py`，不再依赖 `__init__.py` 被执行。
+- `python -m ghdl` 无法导入时不再抛裸 traceback，而是给出中文提示和两种解决办法。
+
 ## [1.2.0] — 2026-12-04
 
 首个公开版本：并行下载、断点续传、全屏界面、git 元数据挂载、Apache-2.0 发布工程。

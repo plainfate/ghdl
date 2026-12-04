@@ -19,7 +19,7 @@ import urllib.request
 
 from .paths import long_path, mkdirs_for
 
-from . import __version__
+from ._version import __version__
 
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) ghdl/" + __version__
 CHUNK = 256 * 1024
