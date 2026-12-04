@@ -110,12 +110,27 @@ def load(path: str | None = None) -> tuple[dict, Path | None]:
 
 # ------------------------------------------------------------------ parsing
 def parse(text: str) -> dict:
+    """Parse the config file (``tomllib`` when available, else a small subset)."""
     if _toml is not None:
         try:
             return _toml.loads(text)
         except Exception as exc:  # noqa: BLE001 - reported as ConfigError
             raise ConfigError("invalid TOML: %s" % exc) from exc
     return _mini_toml(text)  # pragma: no cover - Python 3.10 only
+
+
+def _strip_comment(text: str) -> str:
+    """Drop a trailing ``# comment`` while respecting quoted strings."""
+    quote = None
+    for index, char in enumerate(text):
+        if quote:
+            if char == quote:
+                quote = None
+        elif char in "\"'":
+            quote = char
+        elif char == "#":
+            return text[:index]
+    return text
 
 
 def _parse_value(raw: str):
@@ -164,19 +179,35 @@ def _split_list(inner: str) -> list[str]:
 
 
 def _mini_toml(text: str) -> dict:  # pragma: no cover - Python 3.10 only
+    """Fallback parser for Python 3.10, where ``tomllib`` does not exist.
+
+    Handles what this project writes and what users reasonably edit: comments,
+    blank lines, quoted and bare strings, ints/floats/booleans, and — crucially —
+    **arrays spanning several lines**, which the starter template uses.
+    """
     data: dict = {}
-    for number, line in enumerate(text.splitlines(), 1):
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#"):
+    lines = text.splitlines()
+    index = 0
+    while index < len(lines):
+        line = lines[index].strip()
+        index += 1
+        if not line or line.startswith("#"):
             continue
-        if stripped.startswith("[") and stripped.endswith("]"):
-            continue  # sections are flattened: keys live at the top level
-        key, sep, raw = stripped.partition("=")
-        if not sep:
-            raise ConfigError("line %d: expected key = value" % number)
+        if line.startswith("[") and line.endswith("]"):
+            continue                      # [section] headers are flattened
+        key, separator, raw = line.partition("=")
+        if not separator:
+            raise ConfigError("line %d: expected key = value" % index)
         key = key.strip().strip('"')
-        raw = raw.split("#", 1)[0].strip()
-        data[key] = _parse_value(raw)
+
+        # Keep pulling lines until every bracket opened here is closed again.
+        while raw.count("[") > raw.count("]") or raw.count("{") > raw.count("}"):
+            if index >= len(lines):
+                raise ConfigError("unterminated array for key %r" % key)
+            raw += " " + _strip_comment(lines[index]).strip()
+            index += 1
+
+        data[key] = _parse_value(_strip_comment(raw).strip())
     return data
 
 

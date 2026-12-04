@@ -33,6 +33,23 @@ def m(key: str, **kwargs) -> str:
     return messages.t(_LANG, key, **kwargs)
 
 
+def force_utf8_streams() -> None:
+    """Make stdout/stderr survive a non-UTF-8 console (cp1252, GBK…).
+
+    Windows redirects console output with the locale encoding, so printing
+    Chinese help text to a file raised UnicodeEncodeError and killed the
+    process.  Reconfiguring to UTF-8 with replacement is the portable fix.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
+        try:
+            reconfigure(encoding="utf-8", errors="replace")
+        except (ValueError, OSError):
+            pass
+
+
 def _prescan_lang(argv: list[str]) -> str | None:
     """Read --lang before argparse builds its help strings."""
     for index, item in enumerate(argv):
@@ -638,6 +655,7 @@ def build_parser(advanced: bool = False) -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     global _LANG
+    force_utf8_streams()
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv:
         print(CARD)

@@ -123,6 +123,9 @@ class ScriptedReader:
             return []
         return [ScriptedReader.script.pop(0)]
 
+    def has_input(self):
+        return bool(ScriptedReader.script)
+
 
 class AppTest(unittest.TestCase):
     def setUp(self):
@@ -224,7 +227,7 @@ class AppTest(unittest.TestCase):
         self.assertIn(("retry",), job.calls)
 
     def test_cancel_needs_two_presses(self):
-        job = FakeJob()
+        job = FakeJob(finished_after=99)
         app = app_mod.TuiApp(job, FakeCaps(), refresh=0.0, stream=self.stream)
         app._handle("x", job.snapshot())
         self.assertNotIn(("cancel",), job.calls)
@@ -296,6 +299,91 @@ class LanguageStateTest(unittest.TestCase):
             with mock.patch.object(app_mod, "_state_path",
                                    return_value=os.path.join(tmp, "nope.json")):
                 self.assertEqual(app_mod.load_lang(), "zh")
+
+
+class KeyRoutingTest(unittest.TestCase):
+    """Regression tests for keys that used to be swallowed.
+
+    The old loop entered a separate "waiting for exit" state once the download
+    finished, and that state only recognised q/enter/esc/?.  A fast repository
+    therefore looked like it had a dead keyboard: s, t, f and l did nothing.
+    """
+
+    def setUp(self):
+        self.stream = io.StringIO()
+
+    def _app(self, state="finished"):
+        job = FakeJob(finished_after=0, running=state in ("running", "paused"))
+        job.state = state
+        return app_mod.TuiApp(job, FakeCaps(), refresh=0.0, stream=self.stream), job
+
+    def test_navigation_keys_work_after_finishing(self):
+        for key, expected in (("s", "picker"), ("f", "files"), ("l", "log"), ("?", "help")):
+            app, job = self._app("finished")
+            app._handle(key, job.snapshot())
+            self.assertEqual(app.ui.page, expected, key)
+
+    def test_language_key_works_after_finishing(self):
+        app, job = self._app("finished")
+        app._handle("t", job.snapshot())
+        self.assertEqual(app.lang, "en")
+
+    def test_language_and_help_work_from_any_page(self):
+        app, job = self._app("running")
+        app.ui.page = "log"
+        app._handle("t", job.snapshot())
+        self.assertEqual(app.lang, "en")
+        app._handle("?", job.snapshot())
+        self.assertEqual(app.ui.page, "help")
+
+    def test_d_returns_from_every_page(self):
+        for page in ("files", "log", "help", "picker"):
+            app, job = self._app("running")
+            app.ui.page = page
+            app._handle("d", job.snapshot())
+            self.assertEqual(app.ui.page, "dashboard", page)
+
+    def test_worker_keys_work_from_files_page(self):
+        app, job = self._app("running")
+        app.ui.page = "files"
+        app._handle("+", job.snapshot())
+        self.assertIn(("workers", 10), job.calls)   # FakeJob reports 2 workers
+
+    def test_escape_on_dashboard_does_not_cancel(self):
+        app, job = self._app("running")
+        app._handle("esc", job.snapshot())
+        self.assertFalse(app._quit)
+        self.assertNotIn(("cancel",), job.calls)
+
+    def test_escape_walks_back_one_page(self):
+        app, job = self._app("running")
+        app.ui.page = "details"
+        app._handle("esc", job.snapshot())
+        self.assertEqual(app.ui.page, "files")
+        app._handle("esc", job.snapshot())
+        self.assertEqual(app.ui.page, "dashboard")
+
+    def test_pause_is_ignored_when_finished(self):
+        app, job = self._app("finished")
+        app._handle("p", job.snapshot())
+        self.assertNotIn(("pause",), job.calls)
+
+    def test_quit_is_immediate_when_finished(self):
+        app, job = self._app("finished")
+        app._handle("q", job.snapshot())
+        self.assertTrue(app._quit)
+
+    def test_cancel_reports_when_nothing_runs(self):
+        app, job = self._app("finished")
+        app._handle("x", job.snapshot())
+        self.assertNotIn(("cancel",), job.calls)
+
+    def test_messages_expire(self):
+        app, job = self._app("running")
+        app._say("hello")
+        app._message_at -= app_mod.MESSAGE_TTL + 1
+        app._handle("z", job.snapshot())      # unknown key clears the message
+        self.assertEqual(app.ui.message, "")
 
 
 class KeyParseTest(unittest.TestCase):

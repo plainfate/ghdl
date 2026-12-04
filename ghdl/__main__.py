@@ -5,7 +5,7 @@ import sys
 
 def _run() -> int:
     try:
-        from .cli import main
+        from .cli import force_utf8_streams, main
     except ImportError as exc:                     # pragma: no cover - env problem
         sys.stderr.write(
             "无法导入 ghdl：%s\n\n"
@@ -14,6 +14,7 @@ def _run() -> int:
             "  1) 进入该文件夹再运行：cd ghdl  然后 python -m ghdl ...\n"
             "  2) 从别处运行，或先执行 pip install -e .\n" % exc)
         return 1
+    force_utf8_streams()
     return main()
 
 

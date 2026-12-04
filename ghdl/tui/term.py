@@ -32,17 +32,21 @@ class Capabilities:
     """What the current terminal can do."""
 
     def __init__(self, tty: bool, vt: bool, utf8: bool, color: bool,
-                 width: int, height: int):
+                 width: int, height: int, stdin_tty: bool = True):
         self.tty = tty
         self.vt = vt
         self.utf8 = utf8
         self.color = color
         self.width = width
         self.height = height
+        # Keyboard input needs a real console too, otherwise the UI would look
+        # alive but ignore every key.
+        self.stdin_tty = stdin_tty
 
     @property
     def usable(self) -> bool:
-        return self.tty and self.vt and self.width >= 40 and self.height >= 10
+        return (self.tty and self.stdin_tty and self.vt
+                and self.width >= 40 and self.height >= 10)
 
     def __repr__(self) -> str:
         return ("<caps tty=%s vt=%s utf8=%s color=%s %dx%d>"
@@ -86,7 +90,11 @@ def detect(stream=None) -> Capabilities:
     utf8 = "utf" in encoding or encoding in ("", "utf-8")
     color = vt and not os.environ.get("NO_COLOR")
     width, height = size()
-    return Capabilities(is_tty, vt, utf8, color, width, height)
+    try:
+        stdin_tty = bool(sys.stdin.isatty())
+    except (AttributeError, ValueError, OSError):
+        stdin_tty = False
+    return Capabilities(is_tty, vt, utf8, color, width, height, stdin_tty)
 
 
 # ------------------------------------------------------------------- keys
@@ -183,6 +191,25 @@ class KeyReader:
                 pass
             self._saved = None
 
+    def has_input(self) -> bool:
+        """True when at least one key is waiting (never blocks)."""
+        if self._windows:
+            try:
+                import msvcrt
+
+                return bool(msvcrt.kbhit())
+            except Exception:      # noqa: BLE001
+                return False
+        if self._fd is None:
+            return False
+        try:
+            import select
+
+            ready, _, _ = select.select([self._fd], [], [], 0)
+            return bool(ready)
+        except Exception:          # noqa: BLE001
+            return False
+
     def read_keys(self) -> list[str]:
         """Return every key pressed since the last call (never blocks)."""
         if self._windows:
@@ -196,6 +223,8 @@ class KeyReader:
         while msvcrt.kbhit():
             char = msvcrt.getwch()
             if char in ("\x00", "\xe0"):
+                if not msvcrt.kbhit():
+                    continue
                 code = msvcrt.getwch()
                 keys.append({"H": "up", "P": "down", "K": "left", "M": "right",
                              "I": "pgup", "Q": "pgdn", "G": "home", "O": "end"}

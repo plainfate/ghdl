@@ -4,6 +4,35 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.2.2] — 2026-12-05
+
+修 CI 上暴露的两个跨平台问题（本地跑不出来，因为本地只有 Python 3.14 + 中文控制台）。
+
+### Fixed
+- **Python 3.10 无法读取配置文件**：3.10 没有 `tomllib`，回退解析器不支持
+  **跨行数组**，而 `ghdl init` 生成的模板正是跨行写法。现在回退解析器会合并续行，
+  并正确处理行内注释与含 `#` 的字符串。
+- **Windows 上输出中文崩溃**：输出被重定向时 Windows 用本地编码（cp1252/GBK），
+  打印中文帮助会抛 `UnicodeEncodeError` 并以退出码 1 结束。现在启动时把
+  stdout/stderr 重设为 UTF-8（`errors="replace"`），非 UTF-8 控制台不再中断。
+
+- **TUI 键盘大量失灵**：下载结束后（小仓库几秒就结束）界面进入"等待退出"分支，
+  该分支只认 `q`/`enter`/`esc`/`?`，于是 `s`（镜像）、`t`（语言）、`f`（文件）、
+  `l`（日志）全部无反应。现在按键分层处理：全局键在任何页面、任何状态下都生效。
+- **`esc` 在主面板会取消下载**：误按即中断。现在 `esc` 只做"返回上一级"，永不取消。
+- 文件列表/日志/详情页里 `d`、`t`、`?`、`+`/`-` 无法使用（被页面分支拦截）——已修。
+- 完成后按 `p` 会提示"已暂停"但实际没暂停——现在会说明"当前没有在下载"。
+- 完成后按 `r` 重试失败项，界面不再刷新——现在会继续显示进度。
+- 状态提示永久停留——现在 6 秒后自动消失。
+- 按键响应有最多 0.5 秒延迟——现在主循环每 30 ms 探测一次键盘。
+- 批量重试不会重置文件状态，列表仍显示"失败"——已修。
+
+### Added
+- `tests/test_cli.py`：7 个端到端用例（子进程），覆盖 `--version`、裸跑、`--help`、
+  `--help-all`、**cp1252 控制台下输出中文**、`--lang en`、`init` 生成的配置能被读回。
+- `tests/test_tui.py` 增加 11 个按键路由回归用例（完成后的导航、`esc` 安全性、
+  跨页面全局键、`p` 在结束时的行为等），总计 127 个测试。
+
 ## [1.2.1] — 2026-12-05
 
 ### Fixed

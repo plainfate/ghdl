@@ -64,6 +64,19 @@ chunk_size = 8388608
         self.assertEqual(data["chunk_size"], 8388608)
         self.assertEqual(data["timeout"], 30.5)
 
+    def test_mini_parser_handles_multiline_arrays(self):
+        # The starter template spreads `mirrors` over several lines; Python 3.10
+        # has no tomllib, so this fallback must cope (it used to raise).
+        data = config._mini_toml(config.TEMPLATE)
+        self.assertEqual(data["mirrors"], ["gh-proxy.org", "gh-proxy.com"])
+        self.assertEqual(data["mirror_strategy"], "failover")
+        self.assertEqual(data["timeout"], 60.0)
+
+    def test_mini_parser_ignores_inline_comments(self):
+        data = config._mini_toml('retries = 3  # keep trying\nname = "a # b"\n')
+        self.assertEqual(data["retries"], 3)
+        self.assertEqual(data["name"], "a # b")
+
     def test_mini_parser_handles_bools_and_quotes(self):
         data = config._mini_toml('a = true\nb = "x = y"\n')
         self.assertIs(data["a"], True)

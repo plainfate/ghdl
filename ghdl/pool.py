@@ -345,6 +345,10 @@ class Downloader:
             self.stats.files_failed = 0
             for entry in reversed(retry):
                 self._queue.appendleft(entry)
+                state = self.files_state.get(entry.path)
+                if state is not None:
+                    state.update(status="pending", error="", attempts=0)
+            self.state_version += 1
         return len(retry)
 
     def requeue_path(self, path: str) -> bool:
@@ -486,6 +490,7 @@ class Downloader:
             self._prepare()
             self._prepared = True
         self.stop.clear()
+        self.paused.clear()
         os.makedirs(self.root, exist_ok=True)
         os.makedirs(state_dir(self.root), exist_ok=True)
         self._log("start: %d files, %s, threads=%s, verify=%s, order=%s"
