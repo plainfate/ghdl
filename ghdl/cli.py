@@ -20,7 +20,7 @@ from . import config as config_mod
 from . import gitmeta
 from . import mirrors as mirrors_mod
 from . import pool
-from .paths import human_bytes, local_path
+from .paths import display_width, human_bytes, local_path
 from .verify import MISSING, OK, SHA, SIZE, check_file
 
 REPO_RE = re.compile(r"([^/]+)/([^/@]+?)(?:\.git)?(?:@([^/]+))?$")
@@ -139,12 +139,16 @@ def free_space(path: str) -> int | None:
 def confirm_plan(dest: str, files: int, total: int, yes: bool) -> bool | None:
     """Show what is about to happen; None means "not enough space"."""
     free = free_space(dest)
+    def label(text: str) -> str:
+        pad = max(0, 10 - display_width(text))
+        return "  " + text + " " * pad
+
     print()
-    print("  %-10s %s" % (m("plan.dest"), os.path.abspath(dest)))
-    print("  %-10s %d" % (m("plan.files"), files))
-    print("  %-10s %s" % (m("plan.size"), human_bytes(total)))
+    print(label(m("plan.dest")) + os.path.abspath(dest))
+    print(label(m("plan.files")) + str(files))
+    print(label(m("plan.size")) + human_bytes(total))
     if free is not None:
-        print("  %-10s %s" % (m("plan.free"), human_bytes(free)))
+        print(label(m("plan.free")) + human_bytes(free))
     if free is not None and free < total:
         print("\n  " + m("plan.nospace", need=human_bytes(total), free=human_bytes(free)))
         print("  " + m("plan.nospace_hint"))
@@ -239,8 +243,8 @@ def cmd_get(args) -> int:
         print(m("retrying", count=len(entries)), flush=True)
 
     total = sum(e.size for e in entries)
-    print("%s@%s  %d files, %s  (%s)"
-          % (args.repo, ref, len(entries), human_bytes(total), describe_policy(args)), flush=True)
+    print(m("get.header", repo=args.repo, ref=ref, files=len(entries),
+            size=human_bytes(total), policy=describe_policy(args)), flush=True)
     if args.dry_run:
         for entry in entries:
             print("%12d  %s" % (entry.size, entry.path))

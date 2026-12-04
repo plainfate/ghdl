@@ -12,6 +12,8 @@ GitHub 直连不通时，大家会走公益反代（gh-proxy 之类）。但反�
 
 ---
 
+> **第一次用？** 看 [保姆级上手](docs/getting-started.md)——从装 Python 开始，每步都告诉你该看到什么。
+
 ## 30 秒上手
 
 ```powershell
@@ -132,6 +134,7 @@ git log --oneline   # 完整历史
 
 | 文档 | 内容 |
 |---|---|
+| [docs/getting-started.md](docs/getting-started.md) | **保姆级上手**：从装 Python 开始，一步步到下载完 |
 | [docs/usage.md](docs/usage.md) | 完整命令与参数说明 |
 | [docs/tui.md](docs/tui.md) | 全屏界面：页面、按键、降级规则 |
 | [docs/attach.md](docs/attach.md) | 给下载好的树补 git 元数据 |

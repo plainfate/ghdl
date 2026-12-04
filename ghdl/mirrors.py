@@ -393,8 +393,16 @@ class MirrorSet:
         rows = [m for m in self.mirrors if m.served_files]
         if not rows:
             return ""
-        out = [messages.t(lang, "usage.header")]
+        def pad(text: str, width: int) -> str:
+            return text + " " * max(0, width - display_width(text))
+
+        def rpad(text: str, width: int) -> str:
+            return " " * max(0, width - display_width(text)) + text
+
+        out = ["%s %s  %s" % (pad(messages.t(lang, "usage.mirror"), 18),
+                              rpad(messages.t(lang, "usage.files"), 5),
+                              rpad(messages.t(lang, "usage.bytes"), 10))]
         for mirror in sorted(rows, key=lambda m: -m.served_bytes):
-            out.append("%-18s %5d  %10.1f MiB" % (mirror.name, mirror.served_files,
-                                                   mirror.served_bytes / 1024**2))
+            out.append("%s %5d  %10.1f MiB" % (pad(mirror.name, 18), mirror.served_files,
+                                               mirror.served_bytes / 1024**2))
         return "\n".join(out)

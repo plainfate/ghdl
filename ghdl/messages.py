@@ -12,6 +12,7 @@ STRINGS = {
         # planning
         "fetching": "正在获取文件列表（约需几秒）…",
         "plan.title": "即将开始",
+        "get.header": "{repo}@{ref}  {files} 个文件，{size}  （{policy}）",
         "plan.dest": "目标目录",
         "plan.files": "文件数",
         "plan.size": "总大小",
@@ -88,6 +89,9 @@ STRINGS = {
         "interrupted": "已中断 —— 重跑同一条命令即可续传",
         "summary": "{done}/{total} 个文件（{skipped} 个已存在，{failed} 个失败），{bytes}/{total_bytes}，用时 {elapsed}（{rate:.2f} MB/s）",
         "usage.header": "镜像                文件        流量",
+        "usage.mirror": "镜像",
+        "usage.files": "文件",
+        "usage.bytes": "流量",
         # progress labels
         "files": "文件",
         "workers": "并发",
@@ -136,6 +140,7 @@ STRINGS = {
     "en": {
         "fetching": "fetching file list (a few seconds)…",
         "plan.title": "about to start",
+        "get.header": "{repo}@{ref}  {files} files, {size}  ({policy})",
         "plan.dest": "destination",
         "plan.files": "files",
         "plan.size": "size",
@@ -206,6 +211,9 @@ STRINGS = {
         "interrupted": "interrupted — rerun the same command to resume",
         "summary": "{done}/{total} files ({skipped} skipped, {failed} failed), {bytes} of {total_bytes} in {elapsed} ({rate:.2f} MB/s)",
         "usage.header": "mirror            files        bytes",
+        "usage.mirror": "mirror",
+        "usage.files": "files",
+        "usage.bytes": "bytes",
         "files": "files",
         "workers": "workers",
         "queue": "queue",
