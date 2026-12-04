@@ -4,92 +4,77 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
-
-### Added
-- TUI file list (`f`): virtual scrolling, `/` search, `F`/`D`/`A` filters,
-  `o` sort, `enter` details, `r` retry a single file.
-- TUI log view (`l`) with paging, `g`/`G`, and a 2000-line in-memory buffer.
-- TUI mirror picker (`s` opens a list; arrows + enter) instead of blind cycling.
-- TUI remembers the chosen language between runs (`state.json`).
-- `ghdl attach` reports how many files it is hashing and counts sanitized names.
-- Project scaffolding for release: Apache-2.0 `LICENSE`, `NOTICE`, `.gitignore`,
-  `CONTRIBUTING.md`, GitHub Actions CI (3 OS × 4 Python versions + lint + build).
-- TUI: `+` / `-` change the number of parallel transfers live, `0` resets to 8.
-- TUI: re-layouts when the terminal is resized.
-- TUI: `--tui-exit-after SECONDS` leaves the screen automatically after finishing.
-- `ghdl get --retry-failed` retries only the files listed in `DEST/.ghdl/failed.txt`.
-- `ghdl verify --json` for scripts and CI.
-- Control file accepts `threads N`, `pause` and `resume` besides mirror commands.
-- `ghdl attach --yes` skips the confirmation when replacing an existing `.git`.
-
-### Changed
-- **Chinese is now the default** for the CLI, `--help` and the TUI; English is
-  opt-in via `--lang en` or `GHDL_LANG=en`. Flag names stay English.
-- Mirror probing runs in parallel, streams a line per mirror and uses a 6 s quick
-  pass (12 s patient retry only when nothing answered) — a 40-file run went from
-  75 s to 23 s.
-- `attach` now prints how many files it is about to hash instead of going silent.
-- The tree cache expires after 24 hours instead of growing forever.
-- `--log` rotates at 5 MiB.
-- `--mirror`, `--mirror-strategy` and `--pin` are visible in `ghdl get --help`
-  again (they had been hidden as "advanced", which made mirrors look unsupported).
-
-### Fixed
-- The TUI key bar truncated its last entry; it now drops the least important
-  hints instead.
-- The log view stayed empty unless `--log` was given.
-- `--threads N` could never be raised at runtime: the pool spawned exactly N
-  threads. It now spawns 64 and throttles the active count.
-- `requeue_failed` was O(n²); it is a set lookup now.
-- `--rotate-every` no longer rotates while the strategy is `failover`.
-- `--retry-failed` ignored a UTF-8 BOM in the failed list.
-- Help text on a 40-column terminal was truncated instead of wrapped.
-
 ## [1.2.0] — 2026-12-04
 
-### Added
-- `ghdl doctor` — one command that checks Python, git, config, disk, the GitHub
-  API endpoints and every mirror, each with a "next:" hint.
-- `ghdl attach` — give an already-downloaded tree its git metadata back
-  (`--filter=blob:none` metadata clone + `read-tree` + `update-index --refresh`).
-  The working tree is never rewritten and no file content is re-downloaded.
-- `ghdl get` now confirms before starting and refuses to start when the target
-  volume cannot hold the download (`--yes` skips the prompt).
-- Default destination is `./<repo>` instead of the current directory.
-- `ghdl --help-all` shows advanced flags; plain `--help` shows the common ones.
-- `ghdl` with no arguments prints a three-step quick start.
-- Per-mirror usage table at the end of a run.
-- `--name-policy keep` for POSIX systems.
-- `Job` control surface (`ghdl/job.py`): pause / resume / cancel / retry /
-  switch-mirror plus a thread-safe `snapshot()`, ready for a TUI.
-- Event hook (`Downloader(on_event=...)`) emitting `file_done`, `file_failed`
-  and `done`.
+首个公开版本：并行下载、断点续传、全屏界面、git 元数据挂载、Apache-2.0 发布工程。
 
-### Fixed
-- `name_policy` defaulted to `fullwidth` everywhere, rewriting perfectly legal
-  POSIX file names. It is now platform-aware (`fullwidth` on Windows, `keep`
-  elsewhere).
-- `verify` ignored `--limit` and hashed with a single thread; it now honours
-  `--limit` and runs a thread pool (`--threads`).
-- Progress output wrote `\r` into pipes and CI logs. Non-TTY output is now one
-  line every ten seconds.
-- Resuming a finished tree reported a bogus multi-GB/s rate: skipped bytes no
-  longer count as transferred.
-- Tool files (`.ghdl-failed.txt`, `.ghdl-renamed.txt`, the control file) polluted
-  the mirrored tree; they now live in `DEST/.ghdl/`.
-- A blocked API endpoint cost a 60 s timeout before falling back; ref resolution
-  is now raced across endpoints with an 8 s budget.
-- Cancelling mid-transfer did not interrupt the socket; transfers now abort
-  between chunks.
-- The `attach` metadata clone moved `.git` across drives, which failed on git's
-  read-only object files; the scratch clone now lives on the destination volume.
-- Repositories containing Windows-illegal names could not be attached at all
-  (`invalid path`); `core.protectNTFS=false` is now set for those trees.
+### Added
+
+**下载**
+- `ghdl get` 在开始前显示文件数/总量/目标目录/剩余空间，空间不足直接拒绝（`--yes` 跳过确认）。
+- 默认目标目录改为 `./<仓库名>`，不再往当前目录倾倒。
+- `--retry-failed` 只重试 `DEST/.ghdl/failed.txt` 里记录的文件。
+- 结束时打印人类可读的总结与最终位置。
+- `--name-policy keep`（POSIX 上保持文件名原样）。
+
+**镜像**
+- 镜像探测改为并行，逐行输出结果；6 秒快速探测，全挂才用 12 秒重试
+  （40 文件的实测从 75 秒降到 23 秒）。
+- `--mirror` / `--mirror-strategy` / `--pin` 重新出现在 `ghdl get --help` 里
+  （此前被误标为"高级"而隐藏，看起来像不支持加镜像）。
+- 运行中可改参数：控制文件支持 `switch` / `strategy` / `threads` / `pause` / `resume`。
+
+**全屏界面（TUI）**
+- 主面板：总进度、速率曲线、镜像表、事件流。
+- 文件列表（`f`）：虚拟滚动、`/` 搜索、`F`/`D`/`A` 过滤、`o` 排序、`enter` 详情、`r` 单文件重试。
+- 日志页（`l`）：2000 行缓冲，支持翻页与跳转。
+- 镜像选择器（`s`）：列表选择，`a` 可现场新增镜像（输入 `名字=模板` 后立即实测）。
+- `+` / `-` 实时增减并发，`0` 回到 8；线程池固定 64，只调活跃数。
+- 窗口缩放自动重排；`--tui-exit-after SECONDS` 完成后自动离开。
+- 中英文切换并记住选择（`state.json`）；`--lang` / `GHDL_LANG` 控制默认语言。
+- `Job` 控制层（`ghdl/job.py`）：暂停 / 继续 / 取消 / 重试 / 切镜像 + 线程安全快照。
+- 事件回调 `Downloader(on_event=...)`：`file_done` / `file_failed` / `done`。
+
+**git 元数据**
+- `ghdl attach`：用 `--filter=blob:none` 只拉元数据，再 `read-tree` + `update-index --refresh`
+  把已有文件接回索引，**不重写文件、不重下内容**；支持 `--remote`、`--force`、`--yes`。
+
+**工具与发布**
+- `ghdl doctor`：检查 Python、git、配置、磁盘、API 端点与每个镜像，每项带"下一步"。
+- `ghdl verify --json`：机器可读结果。
+- `ghdl --help-all`：显示高级参数；`ghdl` 裸跑打印三步上手。
+- 每轮结束打印镜像用量表。
+- Apache-2.0 `LICENSE` + `NOTICE`、`.gitignore`、`CONTRIBUTING.md`、
+  GitHub Actions CI（3 系统 × 4 个 Python 版本 + ruff + build）。
 
 ### Changed
-- `ghdl get` prints a human summary and the final location when it finishes.
-- Errors carry a "next:" line with something actionable.
+
+- **默认中文**：命令行提示、`--help`、进度、错误和全屏界面都是中文；
+  英文通过 `--lang en` 或 `GHDL_LANG=en` 开启，参数名保持英文。
+- 树缓存 24 小时后过期，不再无限增长。
+- `--log` 达到 5 MiB 自动轮转。
+- `attach` 会先打印"要哈希 N 个文件"，不再静默几分钟。
+- 错误信息统一带一行"下一步做什么"。
+
+### Fixed
+
+- `name_policy` 在所有平台都默认 `fullwidth`，把 POSIX 上完全合法的文件名也改掉了；
+  现在按平台区分（Windows 改写，其他保持原样）。
+- `verify` 忽略 `--limit`，且单线程哈希；现在支持 `--limit` 与 `--threads` 线程池。
+- 进度输出往管道/CI 日志里写 `\r`；非 TTY 现在每 10 秒一行。
+- 续传已完成目录时速率虚高：跳过的字节不再计入"已传输"。
+- 工具文件（失败清单、改名对照、控制文件）污染下载目录；现在统一放在 `DEST/.ghdl/`。
+- 被墙的 API 端点要等 60 秒才回落；现在多端点竞速，8 秒预算。
+- 取消下载没有中断 socket；现在按块检查并立即断开。
+- `attach` 的元数据克隆跨盘移动 `.git` 会失败（git 对象只读）；临时目录现在放在目标盘。
+- 含 Windows 非法文件名的仓库完全无法 `attach`（`invalid path`）；现在设置 `core.protectNTFS=false`。
+- TUI 底栏最后一个按键提示被截断；改为按宽度自动取舍。
+- 未指定 `--log` 时日志页是空的；内存环形缓冲现在始终记录。
+- `--threads N` 无法在运行时调大（线程池只开了 N 条）；现在固定 64 条、只调活跃数。
+- `requeue_failed` 是 O(n²)；改为集合查找。
+- `--rotate-every` 在 `failover` 策略下也会乱转；现在只在 `rotate` 下生效。
+- `--retry-failed` 读取失败清单时不认 UTF-8 BOM。
+- 40 列终端下帮助文字被截断；现在按显示宽度换行。
 
 ## [1.1.0] — 2026-12-03
 
