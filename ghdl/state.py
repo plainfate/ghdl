@@ -15,7 +15,7 @@ import os
 import time
 
 from .paths import local_path
-from .verify import MISSING, SIZE, check_file
+from .verify import MISSING, check_file
 
 STATE_DIR = ".ghdl"
 RUN_FILE = "run.json"
