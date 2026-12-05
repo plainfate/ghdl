@@ -286,7 +286,7 @@ def apply(args) -> list[str]:
 
 def dump(settings: dict) -> str:
     """Render settings back to TOML (the subset this project uses)."""
-    lines = ["# ghdl configuration — written by `ghdl config`", ""]
+    lines = ["# ghdl configuration - written by `ghdl config`", ""]
     for key, value in settings.items():
         if key not in DEFAULTS:
             continue

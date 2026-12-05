@@ -4,6 +4,18 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.4.1] — 2026-12-05
+
+### Documentation
+- `docs/getting-started.md` 重写为**保姆级完整教程**（23 节）：从装 Python 开始，
+  14 个子命令逐个演示，每步都给出"应该看到什么"，并附报错对照表、参数速查、
+  一天的真实用法和验收清单。
+- README 的命令一览与文档索引同步更新；示例输出改为实际运行结果。
+
+### Fixed
+- `ghdl config set` 生成的 `ghdl.toml` 头部注释含全角破折号，
+  在非 UTF-8 编辑器里会显示成乱码；改为 ASCII 连字符。
+
 ## [1.4.0] — 2026-12-05
 
 新增 7 个子命令，覆盖"下完之后"的日常操作。
