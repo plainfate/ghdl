@@ -544,9 +544,8 @@ mine               正常            47.7 KB/s  分块=True
 ghdl get owner/repo --mirror "mine=https://你的站点/{path}"
 ```
 
-> ⚠️ `--mirror` 是**替换**内置列表，不是追加。想保留内置的就一起写：
-> `--mirror gh-proxy.org --mirror "mine=..."`。
-> `--add` 是**追加**，内置的还在。
+> `--mirror` 是**追加**：内置的 5 个镜像照样参与调度。
+> 只想用自己指定的，加 `--no-default-mirrors`。
 
 **永久写进配置文件**（`ghdl init` 生成的那个 `ghdl.toml`）
 
@@ -576,7 +575,8 @@ mirrors = [
 |---|---|
 | `--add NAME=URL` | 在 `ghdl mirrors` 上**追加**一个镜像来测速（内置的仍在） |
 | `--save` | 把 `--add` 的镜像写进配置文件 |
-| `--mirror NAME=URL` | 给 `ghdl get` 用：**替换**镜像列表，可重复 |
+| `--mirror NAME=URL` | 给 `ghdl get` 用：添加镜像，可重复，与内置一起用 |
+| `--no-default-mirrors` | 只用 `--mirror` 指定的，不用内置的 |
 | `--pin NAME` | 只用这个（等价于 `--mirror-strategy pin`） |
 | `--mirror-strategy` | `failover`（谁快用谁，默认）/ `rotate`（轮流）/ `pin` |
 | `--no-probe` | 跳过测速，直接按配置顺序用（启动更快） |

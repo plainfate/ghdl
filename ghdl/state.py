@@ -169,6 +169,16 @@ def read_failures(root: str) -> list[tuple[str, str]]:
     return rows
 
 
+def read_lfs(root: str) -> list[str]:
+    """Paths recorded as Git LFS pointers by the last download."""
+    path = os.path.join(state_dir(root), "lfs.txt")
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return [line.strip() for line in handle if line.strip()]
+    except OSError:
+        return []
+
+
 def orphans(root: str, entries) -> list[str]:
     """Local files that the remote tree no longer contains (ignoring .ghdl/)."""
     expected = {e.path for e in entries}

@@ -23,7 +23,8 @@ except ModuleNotFoundError:  # pragma: no cover - exercised on 3.10 only
 FILENAME = "ghdl.toml"
 
 DEFAULTS = {
-    "mirrors": [],
+    "mirrors": [],            # extra mirrors, added on top of the built-ins
+    "disable_defaults": False,
     "mirror_strategy": "failover",
     "pin": "",
     "threads": "auto",
@@ -41,6 +42,7 @@ DEFAULTS = {
 # config key -> CLI attribute name (``--mirror`` is singular on purpose)
 ARG_NAMES = {
     "mirrors": "mirror",
+    "disable_defaults": "disable_defaults",
     "mirror_strategy": "mirror_strategy",
     "pin": "pin",
     "threads": "threads",
@@ -272,6 +274,8 @@ def validate(raw: dict) -> dict:
     if settings["timeout"] <= 0:
         raise ConfigError("config timeout must be > 0")
 
+    settings["disable_defaults"] = bool(settings["disable_defaults"])
+
     if not isinstance(settings["pin"], str):
         raise ConfigError("config pin must be a string")
     return settings
@@ -375,10 +379,15 @@ TEMPLATE = """# ghdl configuration — everything here is optional.
 # Mirrors to use, in the order you want them tried.  Each entry is either a
 # built-in name or "name=URL_TEMPLATE" (the template must contain {path}).
 # Built-ins: gh-proxy.org, gh-proxy.com, ghm.078465.xyz, direct, jsdelivr
+# Extra mirrors, ADDED on top of the built-in ones (gh-proxy.org, gh-proxy.com,
+# ghm.078465.xyz, direct, jsdelivr).  Set disable_defaults = true to use only
+# the entries below.
 mirrors = [
     "gh-proxy.org",
     "gh-proxy.com",
 ]
+
+disable_defaults = false
 
 # failover = fastest healthy mirror wins (default)
 # rotate   = spread files across healthy mirrors, in list order

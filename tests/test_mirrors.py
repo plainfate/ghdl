@@ -11,6 +11,7 @@ from ghdl import mirrors
 
 
 def make_set(specs=("a=http://a.example/{path}", "b=http://b.example/{path}"), **kwargs):
+    kwargs.setdefault("include_defaults", False)   # keep the tests offline
     return mirrors.MirrorSet("o", "r", "main", specs=list(specs), **kwargs)
 
 
@@ -142,6 +143,30 @@ class AddTest(unittest.TestCase):
         self.assertEqual(mirror.name, "custom-3")
         self.assertEqual(len(mirror_set.mirrors), 3)
         self.assertIn(mirror, mirror_set.mirrors)
+
+
+class CoexistTest(unittest.TestCase):
+    """Custom mirrors join the built-ins unless defaults are disabled."""
+
+    def test_custom_mirror_is_added_to_the_builtins(self):
+        mirror_set = mirrors.MirrorSet("o", "r", "main",
+                                       specs=["mine=https://x/{path}"],
+                                       include_defaults=True)
+        names = [m.name for m in mirror_set.mirrors]
+        self.assertEqual(len(mirror_set.mirrors), len(mirrors.DEFAULT_TEMPLATES) + 1)
+        self.assertIn("mine", names)
+        for name, _template in mirrors.DEFAULT_TEMPLATES:
+            self.assertIn(name, names)
+
+    def test_defaults_can_be_disabled(self):
+        mirror_set = mirrors.MirrorSet("o", "r", "main",
+                                       specs=["mine=https://x/{path}"],
+                                       include_defaults=False)
+        self.assertEqual([m.name for m in mirror_set.mirrors], ["mine"])
+
+    def test_no_specs_means_only_defaults(self):
+        mirror_set = mirrors.MirrorSet("o", "r", "main")
+        self.assertEqual(len(mirror_set.mirrors), len(mirrors.DEFAULT_TEMPLATES))
 
 
 class SummaryTest(unittest.TestCase):

@@ -69,6 +69,7 @@
 | `verify` 报 `size` | 文件下到一半 | 重跑 `ghdl get`，会补 |
 | `verify` 报 `sha` | 内容被改过或镜像返回了错误页 | 删掉该文件后重跑 |
 | 数量对不上 | 仓库在你下载期间更新了 | 重跑即可；或用 `--ref <commit>` 锁定版本 |
+| 提示"有 N 个文件是 Git LFS 指针" | 仓库用 LFS 存大文件，raw 地址只能拿到指针 | 清单在 `DEST/.ghdl/lfs.txt`；这些文件需要 `git lfs pull` 或从网页下载 |
 
 ---
 

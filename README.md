@@ -7,6 +7,8 @@ GitHub 直连不通时，大家会走公益反代（gh-proxy 之类）。但反�
 同样的仓库 42 分钟下完，断了能续，下完还能校验。
 
 - 只用 Python 标准库，**零第三方依赖**，Python ≥ 3.10
+- PyPI 发行名是 **`ghdl-mirror`**（`ghdl` 这个名字已被一个 VHDL 仿真器占用），
+  命令仍然是 `ghdl`
 - **默认中文**（`--lang en` 切英文）
 - 下载、校验、补 git 元数据，三条命令搞定
 
@@ -43,7 +45,8 @@ python -m ghdl verify owner/repo -d <仓库名> --verify sha1
 | 只要 PDF 和 Markdown | `ghdl get owner/repo --include '*.pdf' --include '*.md'` |
 | 只重试上次失败的 | `ghdl get owner/repo --retry-failed` |
 | 看哪个镜像快 | `ghdl mirrors owner/repo` |
-| 加自己的镜像 | `ghdl get owner/repo --mirror mine=https://host/{owner}/{repo}/{ref}/{path}` |
+| 加自己的镜像 | `ghdl mirrors owner/repo --add "mine=https://host/{path}" --save` |
+| 只用自己给的镜像 | `ghdl get owner/repo --mirror "mine=https://host/{path}" --no-default-mirrors` |
 | 改完想推回 GitHub | `ghdl attach owner/repo -d <仓库名>` |
 | 生成配置文件 | `ghdl init` |
 

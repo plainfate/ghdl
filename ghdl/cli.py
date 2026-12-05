@@ -130,18 +130,21 @@ def default_ref(api, owner: str, repo: str, ref: str) -> str:
 
 
 def make_mirror_set(args, ref: str) -> mirrors_mod.MirrorSet:
+    """Build the mirror set: built-ins plus whatever was added, unless disabled."""
     return mirrors_mod.MirrorSet(
         args.owner, args.repo, ref,
         specs=args.mirror or None,
         timeout=args.timeout,
         strategy=args.mirror_strategy or "failover",
-        pin=args.pin or None)
+        pin=args.pin or None,
+        include_defaults=not getattr(args, "disable_defaults", False))
 
 
 def describe_policy(args) -> str:
     strategy = "pin" if args.pin else (args.mirror_strategy or "failover")
     pinned = (" pinned=%s" % args.pin) if args.pin else ""
-    count = len(args.mirror) if args.mirror else len(mirrors_mod.DEFAULT_TEMPLATES)
+    builtin = 0 if getattr(args, "disable_defaults", False) else len(mirrors_mod.DEFAULT_TEMPLATES)
+    count = builtin + len(args.mirror or [])
     return m("policy", strategy=strategy, pinned=pinned, count=count)
 
 
@@ -216,6 +219,7 @@ def cmd_mirrors(args) -> int:
                 print("%-16s %s%s" % (row["name"], row["template"],
                                       ("  (max %s)" % human_bytes(limit)) if limit else ""))
             print("\n" + m("mirrors.hint2"))
+            print(m("mirrors.defaults_note"))
         return 0
 
     api, sha, entries = build_api(args)
@@ -226,13 +230,7 @@ def cmd_mirrors(args) -> int:
 
     added = list(getattr(args, "add", None) or [])
     if added:
-        # --add appends to whatever would be used otherwise: an explicit
-        # --mirror list, or the built-in defaults.  (--mirror alone replaces.)
-        if args.mirror:
-            args.mirror = list(args.mirror) + added
-        else:
-            args.mirror = ["%s=%s" % (name, template)
-                           for name, template in mirrors_mod.DEFAULT_TEMPLATES] + added
+        args.mirror = list(args.mirror or []) + added
     if not args.json:
         print(m("probe.with", path=sample.path, size=human_bytes(sample.size)) + "\n")
     mirror_set = make_mirror_set(args, args.ref)
@@ -335,6 +333,10 @@ def _download_entries(args, api, ref, entries, dest: str, remember: bool = True)
 
     print("\n" + stats.summary(_LANG))
     print("%s: %s" % (m("done.location"), os.path.abspath(dest)))
+    if stats.lfs:
+        print(m("lfs.warn", count=len(stats.lfs),
+                path=os.path.join(dest, pool.STATE_DIR, pool.LFS_FILE)))
+        print(m("lfs.hint"))
     if stats.failures:
         report = os.path.join(dest, pool.STATE_DIR, pool.FAILED_FILE)
         print(m("done.failed", count=len(stats.failures), path=report))
@@ -555,6 +557,10 @@ def cmd_doctor(args) -> int:
                 else:
                     line("WARN", "%-16s %s" % (mirror.name, mirror.note or m("doctor.notfound")),
                          m("doctor.hint_mirror"))
+            dead = [item for item in mirror_set.mirrors if not item.ok]
+            if len(dead) >= 3:
+                line("WARN", m("doctor.mirrors_dead", count=len(dead)),
+                     m("doctor.hint_mirrors"))
         except Exception as exc:          # noqa: BLE001
             line("FAIL", m("doctor.tree_fail", err=str(exc)[:80]), m("doctor.hint_tree"))
     else:
@@ -661,6 +667,7 @@ def cmd_status(args) -> int:
            missing=human_bytes(bytes_missing)) if entries else "—"),
         (m("status.failed"), str(len(failures))),
         (m("status.disk"), "%s / %d" % (human_bytes(disk_bytes), disk_files)),
+        (m("status.lfs"), str(len(state_mod.read_lfs(root)))),
         (m("status.last"), payload["last_run"] or "-"),
     ]
     width = max(display_width(row[0]) for row in rows)
@@ -1046,6 +1053,8 @@ def build_parser(advanced: bool = False) -> argparse.ArgumentParser:
             help="help.strategy")
         opt(sub, "--pin", default=None, metavar="NAME",
             help="help.pin")
+        opt(sub, "--no-default-mirrors", dest="disable_defaults", action="store_true",
+            default=None, help="help.no_default_mirrors")
 
     subs = parser.add_subparsers(dest="command")
     parser._ghdl_subs = []

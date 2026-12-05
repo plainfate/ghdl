@@ -4,6 +4,27 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.5.0] — 2026-12-05
+
+### Changed
+- **自定义镜像与内置镜像共存**：`--mirror` / 配置里的 `mirrors` 现在是**追加**，
+  内置的 5 个照样参与调度。想只用自己指定的，加 `--no-default-mirrors`
+  （配置文件里是 `disable_defaults = true`）。
+  1.4.x 的行为是"用了 `--mirror` 就顶掉内置"，那是个设计失误。
+
+### Added
+- **Git LFS 指针检测**：下载完成后检查 ≤1 KiB 的文件头，识别
+  `version https://git-lfs…`，把清单写进 `DEST/.ghdl/lfs.txt` 并在结尾提示；
+  `ghdl status` 增加"LFS 指针"一行。之前这类文件会被当成正常内容（大小确实对得上）。
+- **CI 增加真实下载冒烟测试**：每次 push 都在 GitHub 的机器上下一次
+  `octocat/Hello-World`（`--pin direct`，不依赖第三方反代），再跑 `verify` 与 `status`。
+- `ghdl doctor`：内置镜像有 3 个以上不可用时，提示用 `--add … --save` 补充。
+- PyPI 发行名改为 **`ghdl-mirror`**（`ghdl` 已被 VHDL 仿真器占用），命令仍是 `ghdl`；
+  `pyproject.toml` 增加 Homepage / Issues / Changelog 链接。
+
+### Note
+- 测试 118 → 126（新增镜像共存与 LFS 检测用例）。
+
 ## [1.4.2] — 2026-12-05
 
 ### Added

@@ -27,6 +27,8 @@ STATE_DIR = ".ghdl"
 FAILED_FILE = "failed.txt"
 RENAMED_FILE = "renamed.txt"
 SELECTED_FILE = "selected.txt"      # what this run asked for; `verify` uses it
+LFS_FILE = "lfs.txt"                # files that are Git LFS pointers, not content
+LFS_MARKER = b"version https://git-lfs"
 
 
 def state_dir(root: str) -> str:
@@ -85,6 +87,7 @@ class Stats:
     started: float = field(default_factory=time.time)
     failures: list = field(default_factory=list)
     renamed: list = field(default_factory=list)
+    lfs: list = field(default_factory=list)      # Git LFS pointer files
 
     @property
     def elapsed(self) -> float:
@@ -193,6 +196,19 @@ class Downloader:
         return rel
 
     # -- one file ---------------------------------------------------------
+    def _check_lfs(self, dest: str, entry) -> None:
+        """Record Git LFS pointers: they are ~130 bytes of text, not the file."""
+        if entry.size > 1024:
+            return
+        try:
+            with open(dest, "rb") as handle:
+                head = handle.read(128)
+        except OSError:
+            return
+        if head.startswith(LFS_MARKER):
+            with self._lock:
+                self.stats.lfs.append(entry.path)
+
     def _write_blob(self, dest: str, payload: bytes) -> None:
         mkdirs_for(dest)
         tmp = dest + ".part"
@@ -237,6 +253,7 @@ class Downloader:
                                chunk_size=self.chunk_size, chunk_threads=self.chunk_threads,
                                stop=self.stop)
                 self._credit(mirror, entry.size)
+                self._check_lfs(dest, entry)
                 with self._lock:
                     self.stats.files_done += 1
                     self.stats.bytes_done += entry.size
@@ -249,6 +266,7 @@ class Downloader:
                     try:
                         self._write_blob(dest, self.api.blob(self.owner, self.repo, entry.sha))
                         self._credit(mirror, entry.size)
+                        self._check_lfs(dest, entry)
                         with self._lock:
                             self.stats.files_done += 1
                             self.stats.bytes_done += entry.size
@@ -473,8 +491,16 @@ class Downloader:
         return self.stats
 
     def _write_reports(self) -> None:
-        if self.stats.failures or self.stats.renamed or self.files:
+        if self.stats.failures or self.stats.renamed or self.files or self.stats.lfs:
             os.makedirs(state_dir(self.root), exist_ok=True)
+        if self.stats.lfs:
+            path = os.path.join(state_dir(self.root), LFS_FILE)
+            try:
+                with open(path, "w", encoding="utf-8") as handle:
+                    for item in self.stats.lfs:
+                        handle.write(item + "\n")
+            except OSError:
+                pass
         if self.files:
             # Remember the selection so `verify` can check exactly what was asked
             # for, instead of reporting every unrequested file as missing.

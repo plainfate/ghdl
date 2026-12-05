@@ -81,6 +81,11 @@ class ParserTest(unittest.TestCase):
         self.assertEqual(args.token, "abc")
         self.assertEqual(args.api_mirror, "https://x")
 
+    def test_no_default_mirrors_flag(self):
+        args = parse(["get", "o/r", "--mirror", "m=https://x/{path}",
+                      "--no-default-mirrors"])
+        self.assertTrue(args.disable_defaults)
+
     def test_doctor_has_json(self):
         self.assertTrue(parse(["doctor", "--json"]).json)
 

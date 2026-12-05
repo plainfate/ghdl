@@ -43,7 +43,8 @@ ghdl get owner/repo@v1.2.0          # 指定分支/tag/提交
 
 | 参数 | 说明 |
 |---|---|
-| `--mirror NAME=URL` | **替换**镜像列表（内置的不再生效），可重复。内置名直接用；模板必须含 `{path}` |
+| `--mirror NAME=URL` | 添加镜像，可重复；**与内置镜像一起使用**。模板必须含 `{path}` |
+| `--no-default-mirrors` | 不使用内置的 5 个镜像，只用 `--mirror` 指定的 |
 | `--mirror-strategy` | `failover`（谁快用谁，默认）/ `rotate`（轮流）/ `pin`（只用指定的） |
 | `--pin NAME` | 只用这个镜像 |
 | `--no-probe` | 跳过探测，直接按配置顺序用（启动更快，但可能踩到死镜像） |
@@ -180,11 +181,13 @@ mirrors = [
 
 ```powershell
 ghdl get owner/repo --mirror "mine=https://你的站点/{path}"
+
+# 只用自己给的，不用内置的
+ghdl get owner/repo --mirror "mine=https://你的站点/{path}" --no-default-mirrors
 ```
 
-> ⚠️ `--mirror` 会**替换**内置列表，不是追加。想保留内置的就要一起写：
-> `--mirror gh-proxy.org --mirror "mine=..."`。
-> 用 `--add` 则是**追加**，内置的仍然在。
+> `--mirror` 是**追加**：内置的 5 个镜像仍然参与调度。
+> 只想用自己指定的，加 `--no-default-mirrors`。
 
 ### 模板怎么填
 
@@ -201,7 +204,7 @@ ghdl get owner/repo --mirror "mine=https://你的站点/{path}"
 |---|---|
 | `mirror template must contain {path}` | 模板少了 `{path}` |
 | `不可用 … HTTP 404` | 模板拼错，站点不认这个路径格式（用浏览器打开那条 URL 看看） |
-| 加了镜像速度没变 | 用了 `--mirror` 却没带内置的，或 `--pin` 指向了别的镜像 |
+| 加了镜像速度没变 | `--pin` 指向了别的镜像，或那个镜像本来就慢（看 `ghdl mirrors` 的实测值） |
 
 ## doctor —— 体检
 

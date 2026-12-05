@@ -181,14 +181,13 @@ class MirrorSet:
 
     def __init__(self, owner: str, repo: str, ref: str, specs: list[str] | None = None,
                  timeout: float = 20.0, strategy: str = "failover",
-                 pin: str | None = None):
+                 pin: str | None = None, include_defaults: bool = True):
         self.timeout = timeout
         self.owner, self.repo, self.ref = owner, repo, ref
         self.strategy = strategy if strategy in STRATEGIES else "failover"
-        if specs:
-            pairs = [parse_spec(spec, index) for index, spec in enumerate(specs)]
-        else:
-            pairs = list(DEFAULT_TEMPLATES)
+        pairs = list(DEFAULT_TEMPLATES) if include_defaults else []
+        for index, spec in enumerate(specs or []):
+            pairs.append(parse_spec(spec, index))
         seen: dict[str, int] = {}
         self.mirrors: list[Mirror] = []
         for name, template in pairs:
@@ -224,7 +223,7 @@ class MirrorSet:
         self.strategy = "pin"
 
     def add(self, name: str, template: str, sample_path: str | None = None,
-            sample_size: int = 0) -> "Mirror":
+            sample_size: int = 0, probe_timeout: float | None = None) -> "Mirror":
         """Add a mirror at runtime."""
         name = (name or "").strip()
         template = (template or "").strip()
@@ -236,7 +235,8 @@ class MirrorSet:
             raise MirrorSpecError("mirror %r already exists" % name)
         mirror = Mirror(name, template, self.owner, self.repo, self.ref)
         if sample_path:
-            mirror.probe(sample_path, sample_size, timeout=min(self.timeout, 10.0))
+            mirror.probe(sample_path, sample_size,
+                         timeout=min(probe_timeout or self.timeout, 10.0))
         self.mirrors.append(mirror)
         return mirror
 
