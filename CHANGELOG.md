@@ -4,6 +4,20 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.6.1] — 2026-12-05
+
+### Changed
+- `pyproject.toml` 改用 PEP 639 的许可证表达式：`license = "LicenseRef-AIDL-1.0"`。
+  构建出的元数据现在是 `License-Expression: LicenseRef-AIDL-1.0` +
+  `License-File: LICENSE; NOTICE`，比之前的自由文本更准确（工具的许可识别有了依据）。
+- README 的 License 段补三行中文摘要（可为 / 须为 / 不可为），中文读者不用读全文。
+
+### Note
+- 打包验证：`python -m build` 与 `twine check` **均无任何警告**，
+  sdist 与 wheel 都 PASSED；wheel 里自动带上 `dist-info/licenses/LICENSE` 与 `NOTICE`，
+  正好满足许可 4.1「分发时须附完整许可副本与来源声明」。
+- wheel 装到干净目录后可正常运行（`ghdl --version`、`ghdl doctor`）。
+
 ## [1.6.0] — 2026-12-05
 
 ### Changed

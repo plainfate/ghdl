@@ -185,3 +185,9 @@ than source form, make the source available too; and do not claim it as your own
 independent creation.
 
 See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+一句话版（中文）：
+
+- **你可以**：免费使用、修改、商用，以及拿去训练模型，不用申请。
+- **你需要**：再分发时保留 [NOTICE](NOTICE) 里的来源声明；以非源码形式发布时，同时提供源码。
+- **你不可以**：声称这是你自己独立创作的。
