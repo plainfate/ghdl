@@ -226,7 +226,13 @@ def cmd_mirrors(args) -> int:
 
     added = list(getattr(args, "add", None) or [])
     if added:
-        args.mirror = list(args.mirror or []) + added
+        # --add appends to whatever would be used otherwise: an explicit
+        # --mirror list, or the built-in defaults.  (--mirror alone replaces.)
+        if args.mirror:
+            args.mirror = list(args.mirror) + added
+        else:
+            args.mirror = ["%s=%s" % (name, template)
+                           for name, template in mirrors_mod.DEFAULT_TEMPLATES] + added
     if not args.json:
         print(m("probe.with", path=sample.path, size=human_bytes(sample.size)) + "\n")
     mirror_set = make_mirror_set(args, args.ref)

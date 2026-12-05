@@ -84,6 +84,15 @@ class ParserTest(unittest.TestCase):
     def test_doctor_has_json(self):
         self.assertTrue(parse(["doctor", "--json"]).json)
 
+    def test_mirrors_add_flag(self):
+        args = parse(["mirrors", "o/r", "--add", "mine=https://x/{path}"])
+        self.assertEqual(args.add, ["mine=https://x/{path}"])
+        self.assertTrue(args.save is False)
+
+    def test_mirrors_add_and_save(self):
+        args = parse(["mirrors", "o/r", "--add", "a=https://x/{path}", "--save"])
+        self.assertTrue(args.save)
+
     def test_get_help_has_examples(self):
         text = build_parser()._subparsers._group_actions[0].choices["get"].epilog
         self.assertIn("examples", text)
