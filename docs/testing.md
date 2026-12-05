@@ -29,17 +29,15 @@ python -m unittest tests.test_config -v       # ghdl.toml 解析与优先级
 python -m unittest tests.test_pool -v         # 下载器（起本地 HTTP 服务）
 python -m unittest tests.test_gitmeta -v      # attach（需要 git，否则自动 skip）
 python -m unittest tests.test_render -v       # 界面布局（纯函数）
-python -m unittest tests.test_tui -v          # 按键/页面切换（假键盘）
 ```
 
 单跑一个用例：
 
 ```powershell
-python -m unittest tests.test_tui.AppTest.test_picker_switches_mirror -v
 ```
 
 **哪些测试不碰网络**：除 `test_gitmeta`（要 git 二进制）外全部离线；`test_pool` 起的是
-`127.0.0.1` 的临时 HTTP 服务；`test_tui` 用脚本化键盘，不需要终端。
+`127.0.0.1` 的临时 HTTP 服务；`test_cli` 用子进程跑真实命令。
 
 ---
 
@@ -123,49 +121,46 @@ Set-Content D:\tmp\live\.ghdl\control "resume"
 
 ---
 
-## 3. 手动功能测试（TUI）
+## 3. 手动功能测试（进度与控制文件）
 
-**必须在真终端里**（Windows Terminal / PowerShell 窗口 / SSH），不要重定向。
-
-```powershell
-python -m ghdl get plainfate/Prolet -o D:\tmp\tui --include "*.pdf" --limit 100 --lang zh
-```
-
-按顺序按一遍，每步看现象：
-
-| 按键 | 期望 |
-|---|---|
-| `?` | 帮助页（按键说明），再按 `?` 回主面板 |
-| `f` | 文件页：左侧状态图标、右侧大小/镜像；`↑↓` 滚动；`/` 输入 `pdf` 回车过滤 |
-| `F` | 只看失败的；`D` 只看未完成；`A` 全部 |
-| `o` | 排序在 path/size/status 间切换 |
-| `enter` | 选中行 → 详情页（路径/状态/大小/尝试次数/错误） |
-| `r` | 重试选中文件（详情页里也可以） |
-| `l` | 日志页，`g`/`G` 跳首尾，`esc` 返回 |
-| `s` | 镜像选择器，`↑↓` 选、`enter` 生效（当前会标 `(in use)`） |
-| `S` | 回到自动选最快 |
-| `+` / `-` | 并发数 ±8，底栏出现提示；`0` 回 8 |
-| `p` | 暂停（正在传的传完），再按恢复 |
-| `x` | 取消：第一次提示"再按一次"，第二次退出 |
-| `t` | 中英切换，**退出后下次仍是这个语言** |
-| `q` | 完成后按 q 退出；下载中按 q 需两次确认 |
-
-**降级检查**（这三条决定别人能不能用）：
+### 3.1 逐行进度
 
 ```powershell
-# 1) 非 TTY：应退回逐行日志，且没有 \r
-python -m ghdl get plainfate/Prolet -o D:\tmp\plain --include "*.md" --limit 3 --yes | Out-String
-
-# 2) 显式关闭界面
-python -m ghdl get plainfate/Prolet -o D:\tmp\notui --include "*.md" --limit 3 --yes --no-tui
-
-# 3) dumb 终端：应退回逐行日志
-$env:TERM='dumb'; python -m ghdl get plainfate/Prolet -o D:\tmp\dumb --include "*.md" --limit 3 --yes
+python -m ghdl get plainfate/Prolet -o D:\tmp\prog --include "*.pdf" --limit 100
 ```
 
-**窗口缩放**：运行中把窗口拉窄到 60 列、再拉宽，界面应重排且不花屏。
+期望：先打印目标/文件数/总量/剩余空间，再逐行刷新
+`[ 12.3%] 2.40 GiB/19.55 GiB  9.10 MB/s  剩余 31m02s  1032/8378 文件  并发 41  队列 812  失败 0  failover:gh-proxy.org`。
 
-**自动退出**：`--tui-exit-after 5` → 下载完成后 5 秒自动离开全屏。
+### 3.2 重定向不刷屏
+
+```powershell
+python -m ghdl get plainfate/Prolet -o D:\tmp\pipe --include "*.md" --limit 5 --yes > D:\tmp\out.txt
+```
+
+期望：`out.txt` 里**没有 `\r`**，进度每 10 秒一行（`Select-String "\r" D:\tmp\out.txt` 应为空）。
+
+### 3.3 运行中调参数（两个窗口）
+
+```powershell
+# 窗口 A
+python -m ghdl get plainfate/Prolet -o D:\tmp\live --include "*.pdf" --limit 200 --log D:\tmp\live.log
+
+# 窗口 B，每条 2 秒内生效，日志里出现 "control: …"
+Set-Content D:\tmp\live\.ghdl\control "threads 16"
+Set-Content D:\tmp\live\.ghdl\control "switch gh-proxy.com"
+Set-Content D:\tmp\live\.ghdl\control "pause"
+Set-Content D:\tmp\live\.ghdl\control "resume"
+```
+
+### 3.4 Ctrl+C 与续传
+
+```powershell
+# 下到一半按 Ctrl+C（退出码 130），然后原样再跑
+python -m ghdl get plainfate/Prolet -o D:\tmp\live --include "*.pdf" --limit 200
+```
+
+期望：第二次结尾是 `(N 个已存在, 0 个失败)`，且没有重复下载。
 
 ---
 
@@ -237,7 +232,6 @@ python -m unittest discover -s tests -v
 - [ ] 小仓库 `get` → `verify --verify sha1` 全绿
 - [ ] 中断后重跑 → 显示 skipped，不重下
 - [ ] 失败清单 → `--retry-failed` 只补失败项
-- [ ] TUI 十四个键逐个按过，无花屏/无卡死
-- [ ] 非 TTY / `--no-tui` / `TERM=dumb` 三种情况都退回逐行日志
+- [ ] 重定向输出（`> out.txt`）时没有 `\r`、每 10 秒一行
 - [ ] `attach` 后 `git status` 干净、`git log` 有历史
 - [ ] `python -m build` 产物可安装，`ghdl --version` 正常

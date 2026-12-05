@@ -225,7 +225,7 @@ class MirrorSet:
 
     def add(self, name: str, template: str, sample_path: str | None = None,
             sample_size: int = 0) -> "Mirror":
-        """Add a mirror at runtime (the TUI's "add mirror" prompt uses this)."""
+        """Add a mirror at runtime."""
         name = (name or "").strip()
         template = (template or "").strip()
         if "{path}" not in template:

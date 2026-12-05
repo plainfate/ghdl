@@ -20,7 +20,7 @@
 | P3 | 中断可恢复 | Ctrl+C 后重跑只补缺；`.part` 不残留成垃圾 |
 | P4 | 结果可证明 | `verify --verify sha1` 全量校验通过 |
 | P5 | 能接回 git | `attach` 后 `git status` 干净，不重下文件内容 |
-| P6 | 跨平台 | Windows / macOS / Linux 同一套代码；TUI 自动降级 |
+| P6 | 跨平台 | Windows / macOS / Linux 同一套代码 |
 
 ---
 
@@ -66,18 +66,14 @@
 
 ---
 
-## 5. P1 · TUI
+## 5. 全屏界面（已移除）
 
-已定行为：TTY 内自动全屏 · `s` 切镜像 / `S` 自动 / `p` 暂停 / `x` 取消 / `r` 重试 / `t` 语言 / `l` 日志 / `q` 退出 · 进度 + 镜像表 + 事件流 · 中英可切换 · 无终端自动降级。
+v1.2 曾实现过一套全屏 TUI（主面板 / 文件列表 / 日志 / 镜像选择 / 详情）。
+在 Windows 上键盘响应不可靠（结束后按键被吞、`esc` 误取消），
+维护成本明显高于收益，**v1.2.3 整体移除**（代码、测试、文档一并删除）。
 
-架构：数据层（`snapshot()`/`files_page()`）→ 状态层（`UiState`）→ **渲染层（纯函数）** → 终端层（raw/VT/尺寸/编码）。
-
-| 批次 | 内容 | 验收 |
-|---|---|---|
-| v1.2 | 事件层 + `Job` 状态机（暂停/取消/重试/切镜像）+ 终端层 + 主面板 + 降级矩阵 + 帮助页 | 三平台跑通；渲染纯函数单测；`get > out.txt` 输出不变 |
-| v1.3 | 文件页（虚拟滚动/过滤/搜索/详情/单项重试）+ 计划页 + 镜像选择弹层 + 日志页 + 语言/主题 | 同上 + 文件页可滚动 8378 行不卡 |
-
----
+现在的交互：逐行进度 + 运行中通过 `DEST/.ghdl/control` 调参（改并发、换镜像、暂停/继续），
+跨平台行为完全一致，也不再需要终端能力探测与降级逻辑。
 
 ## 6. P2 · 发布工程（Apache 2.0）
 
@@ -85,7 +81,7 @@
 |---|---|
 | 许可证 | `LICENSE`（Apache 2.0 全文）+ `NOTICE` + `pyproject` 的 `license = "Apache-2.0"` + classifier |
 | CI | GitHub Actions：Windows/Linux/macOS × Python 3.10–3.13，跑全部测试 |
-| 文档 | 英文 `README.md`（主）+ `README.zh-CN.md` + `docs/usage.md` + `docs/tui.md` + `docs/attach.md` |
+| 文档 | 英文 `README.md`（主）+ `README.zh-CN.md` + `docs/usage.md` + `docs/attach.md` |
 | 其它 | `CHANGELOG.md`、`CONTRIBUTING.md`、`.gitignore`、版本号单一来源、退出码文档化 |
 
 ---
@@ -102,7 +98,6 @@
 
 - ❌ Web UI（已否决）
 - ❌ 多机协作下载
-- ❌ TUI 内输入仓库名/路径（终端输入框 + 中文 IME 坑太深）
 - ❌ 鼠标操作
 - ❌ 自动展开 Git LFS 指针
 - ❌ 替代 `git clone` 的历史搬运（只做工作树 + 可选元数据）
@@ -115,12 +110,11 @@
 1. B1–B7（正确性）
 2. H1–H8（人性化）
 3. attach（元数据）
-4. TUI v1.2 → v1.3
 5. Apache 2.0 发布工程
 6. 质量补齐（测试/CI/ruff）
 ```
 
-依赖：TUI 的 M1（事件层 + Job）同时是 v1.3 与未来任何前端的地基；`attach` 与 TUI 互不依赖。
+依赖：`attach` 与其它目标互不依赖，可独立推进。
 
 ---
 

@@ -223,44 +223,32 @@ ghdl get plainfate/Prolet -o D:\Prolet
 
 **看一眼"剩余空间"够不够**（不够它会直接拒绝，不会开始）。够了就敲 `Y` 回车。
 
-然后屏幕会**切换成全屏界面**（这叫 TUI）：
+然后开始下载，屏幕上是逐行刷新的进度：
 
 ```
-ghdl  Prolet@master                                            下载中  中文
-████░░░░░░░░░░░░░░░░░░░░░░░░░░  12.3%   2.40 GiB / 19.55 GiB
-9.10 MB/s   剩余 31m02s   1032/8378 文件   并发 41   队列 812   失败 0
-──────────────────────────────────────────────────────────────────────
-  gh-proxy.org      149.3 KB/s  分块=True   1.2 GiB
-▶ gh-proxy.com      122.1 KB/s  分块=True   —
-──────────────────────────────────────────────────────────────────────
- 事件
- 21:04:12  ✓  A 马列毛主义/…pdf  1.2 MiB  gh-proxy.com
-──────────────────────────────────────────────────────────────────────
-s 切镜像  p 暂停  x 取消  q 退出  f 文件  l 日志  +/- 并发  r 重试  ? 帮助
+正在并行探测 5 个镜像…
+  gh-proxy.org        149.3 KB/s
+  gh-proxy.com        122.1 KB/s
+[ 12.3%] 2.40 GiB/19.55 GiB    9.10 MB/s  剩余 31m02s   1032/8378 文件  并发 41  队列 812  失败 0  failover:gh-proxy.org
+[ 12.6%] 2.46 GiB/19.55 GiB    9.08 MB/s  剩余 30m58s   1050/8378 文件  并发 41  队列 794  失败 0  failover:gh-proxy.org
 ```
 
-**不用按任何键，它自己会下。** 想退出就按 `q`（下载中要按两次，会提示"再按一次 q 退出"）。
+**不用按任何键，它自己会下。** 想停就按 `Ctrl + C`（已经下完的文件不会丢，见下一节）。
 
----
+## 8. 下载中想调参数
 
-## 8. 下载中你能做什么
+在**另一个** PowerShell 窗口里，往控制文件写一行，2 秒内生效：
 
-全屏界面里，直接按单个字母：
+```powershell
+Set-Content D:\Prolet\.ghdl\control "threads 32"           # 并发改成 32
+Set-Content D:\Prolet\.ghdl\control "switch gh-proxy.com"  # 换成这个镜像
+Set-Content D:\Prolet\.ghdl\control "strategy rotate"      # 让镜像轮流分担
+Set-Content D:\Prolet\.ghdl\control "pause"                # 暂停（在传的会传完）
+Set-Content D:\Prolet\.ghdl\control "resume"               # 继续
+```
 
-| 按 | 会发生什么 |
-|---|---|
-| `?` | 打开帮助页，再按一次回主界面 |
-| `f` | 看文件列表：哪个在下、哪个失败、哪个已完成 |
-| `l` | 看日志 |
-| `s` | 打开镜像列表，方向键选、回车换 |
-| `+` / `-` | 并发 +8 / −8（底栏会显示"并发: 48"） |
-| `p` | 暂停；再按一次继续 |
-| `x` | 取消（按两次确认） |
-| `q` | 退出（按两次确认） |
-
-**看不到全屏界面？** 说明你的终端不支持，它会自动退回"一行行滚动的日志"——这也能用，只是没界面。想要强制用日志模式就加 `--no-tui`。
-
----
+每行执行一次后文件会被清空，不会重复触发。也可以直接加 `--log D:\prolet.log`
+把进度写进文件，随时 `Get-Content -Tail 20` 看。
 
 ## 9. 中断了怎么继续
 
@@ -354,7 +342,6 @@ git log --oneline     # 能看到完整历史
 | `N 个文件失败` | 个别文件超时/被拦 | 看 `D:\Prolet\.ghdl\failed.txt`，然后 `ghdl get plainfate/Prolet -o D:\Prolet --retry-failed` |
 | 文件名和仓库里不一样（`＊`、`？`） | Windows 不允许这些字符 | 正常现象，对照 `D:\Prolet\.ghdl\renamed.txt` |
 | 中文显示成乱码 | 终端编码不是 UTF-8 | 先敲 `chcp 65001` 再运行 |
-| 屏幕出现一堆 `[1m`、`←[` 之类 | 终端不支持彩色/光标控制 | 加 `--no-tui` |
 | 速度只有 1 MB/s | 可能开了两个窗口同时下 | 只留一个；或在界面里按 `+` 加并发 |
 | `already has .git` | 目录里已经有 `.git` | 加 `--force` |
 | `git status` 显示几千个 modified | 行尾被转换了 | 在目录里跑 `git config core.autocrlf false`，再 `git rm --cached -r . && git reset --hard` |
@@ -370,7 +357,6 @@ git log --oneline     # 能看到完整历史
 | **断点续传** | 中断后再跑，已下完的文件不重下 |
 | **校验（size / sha1）** | 检查文件大小 / 内容是否和 GitHub 上一致 |
 | **工作树** | 仓库里的那些文件本身，不含 `.git` 历史 |
-| **TUI** | 全屏的文字界面（就是上面那个带进度条的界面） |
 | **token** | 你在 GitHub 生成的"临时密码"，用来提高 API 调用额度 |
 
 ---
@@ -383,7 +369,7 @@ git log --oneline     # 能看到完整历史
 - [ ] `ghdl --version` 显示 `ghdl 1.2.0`
 - [ ] `ghdl doctor plainfate/Prolet` 最后是 `0 个问题`
 - [ ] 小仓库下载成功，`D:\test-hw\README` 存在
-- [ ] 大仓库能进全屏界面，按 `?` 有帮助
+- [ ] 大仓库能看到逐行进度，`Ctrl+C` 后重跑会续传
 - [ ] `Ctrl+C` 后重跑，显示"已存在"而不是从头下
 - [ ] `ghdl verify ... -d ...` 显示 0 个有问题
 

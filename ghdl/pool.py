@@ -158,8 +158,6 @@ class Downloader:
 
         self.stop = threading.Event()
         self.paused = threading.Event()
-        self.files_state: dict[str, dict] = {}
-        self.state_version = 0
         self.log_lines: deque = deque(maxlen=2000)
         self.throttle = Throttle(initial, 1, self.worker_count)
         self.stats = Stats()
@@ -182,20 +180,9 @@ class Downloader:
         self.stats.bytes_total = sum(e.size for e in entries)
         for entry in entries:
             self._queue.append(entry)
-            self.files_state[entry.path] = {
-                "status": "pending", "size": entry.size, "attempts": 0,
-                "error": "", "mirror": "", "started": 0.0, "finished": 0.0,
-            }
         if self.limit:
             for _ in range(max(0, len(self._queue) - self.limit)):
                 self._queue.pop()
-
-    def _mark(self, path: str, **fields) -> None:
-        with self._lock:
-            state = self.files_state.get(path)
-            if state is not None:
-                state.update(fields)
-            self.state_version += 1
 
     def _local_rel(self, path: str) -> str:
         rel = sanitize_path(path, self.name_policy)
@@ -218,7 +205,6 @@ class Downloader:
 
         state = check_file(dest, entry.size, entry.sha, self.verify)
         if state == OK:
-            self._mark(entry.path, status="skipped", finished=time.time())
             with self._lock:
                 self.stats.files_skipped += 1
                 self.stats.bytes_skipped += entry.size
@@ -244,10 +230,6 @@ class Downloader:
                 break
             tried.add(mirror.name)
             self._current_mirror = mirror
-            with self._lock:
-                attempts = self.files_state.get(entry.path, {}).get("attempts", 0) + 1
-            self._mark(entry.path, status="running", mirror=mirror.name,
-                       attempts=attempts, started=time.time(), error="")
             try:
                 fetch.download(mirror.url(entry.path), dest, entry.size,
                                retries=retries, timeout=timeout,
@@ -257,7 +239,6 @@ class Downloader:
                 with self._lock:
                     self.stats.files_done += 1
                     self.stats.bytes_done += entry.size
-                self._mark(entry.path, status="done", finished=time.time())
                 self._emit("file_done", path=entry.path, size=entry.size, mirror=mirror.name)
                 return
             except fetch.FetchError as exc:
@@ -270,7 +251,6 @@ class Downloader:
                         with self._lock:
                             self.stats.files_done += 1
                             self.stats.bytes_done += entry.size
-                        self._mark(entry.path, status="done", finished=time.time())
                         self._emit("file_done", path=entry.path, size=entry.size,
                                    mirror=mirror.name)
                         return
@@ -283,7 +263,6 @@ class Downloader:
         with self._lock:
             self.stats.files_failed += 1
             self.stats.failures.append((entry.path, last))
-        self._mark(entry.path, status="failed", error=last, finished=time.time())
         self._emit("file_failed", path=entry.path, error=last)
 
     def _credit(self, mirror, size: int) -> None:
@@ -321,7 +300,7 @@ class Downloader:
                     self.stats.files_failed += 1
                     self.stats.failures.append((entry.path, repr(exc)[:120]))
 
-    # -- control (used by Job / TUI) --------------------------------------
+    # -- live control (see the control file) -------------------------------
     def set_workers(self, value: int) -> int:
         """Change how many transfers may run at once (live)."""
         target = max(1, min(int(value), self.worker_count))
@@ -335,42 +314,6 @@ class Downloader:
             self.paused.set()
         else:
             self.paused.clear()
-
-    def requeue_failed(self) -> int:
-        """Put failed files back at the front of the queue; return how many."""
-        with self._lock:
-            failed = {path for path, _ in self.stats.failures}
-            retry = [entry for entry in self.files if entry.path in failed]
-            self.stats.failures.clear()
-            self.stats.files_failed = 0
-            for entry in reversed(retry):
-                self._queue.appendleft(entry)
-                state = self.files_state.get(entry.path)
-                if state is not None:
-                    state.update(status="pending", error="", attempts=0)
-            self.state_version += 1
-        return len(retry)
-
-    def requeue_path(self, path: str) -> bool:
-        """Retry one file by path (used by the file list)."""
-        entry = next((e for e in self.files if e.path == path), None)
-        if entry is None:
-            return False
-        with self._lock:
-            self.stats.failures = [item for item in self.stats.failures if item[0] != path]
-            self._queue.appendleft(entry)
-            if self.files_state.get(path, {}).get("status") == "failed":
-                self.stats.files_failed = max(0, self.stats.files_failed - 1)
-        self._mark(path, status="pending", error="", attempts=0)
-        return True
-
-    @property
-    def queue_size(self) -> int:
-        with self._lock:
-            return len(self._queue)
-
-    def current_rate(self) -> float:
-        return self._window_rate()
 
     # -- monitor ----------------------------------------------------------
     def _log(self, message: str) -> None:

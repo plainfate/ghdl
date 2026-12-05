@@ -311,13 +311,6 @@ def cmd_get(args) -> int:
             print("note: no mirror honours Range — chunked mode disabled", flush=True)
             args.chunk_size = 0
 
-    use_tui = False
-    caps = None
-    if args.tui and not args.no_tui and not args.quiet:
-        from .tui import term as tui_term
-        caps = tui_term.detect()
-        use_tui = caps.usable
-
     control_path = args.control_file
     if control_path is None:
         control_path = os.path.join(dest, pool.STATE_DIR, mirrors_mod.CONTROL_FILE)
@@ -328,21 +321,11 @@ def cmd_get(args) -> int:
         entries, dest, mirror_set, api=api, owner=args.owner, repo=args.repo,
         threads=args.threads, verify=args.verify, retries=args.retries, timeout=args.timeout,
         order=args.order, name_policy=args.name_policy, chunk_size=args.chunk_size,
-        chunk_threads=args.chunk_threads, quiet=args.quiet or use_tui, log_path=args.log,
+        chunk_threads=args.chunk_threads, quiet=args.quiet, log_path=args.log,
         control_path=control_path, rotate_every=args.rotate_every,
         lang=args.lang or _LANG)
-    if use_tui:
-        from .job import Job
-        from .tui import TuiApp
-        from .tui.app import load_lang
-        print(m("start"), flush=True)
-        job = Job(downloader, probe_sample=(sample.path, sample.size))
-        TuiApp(job, caps, lang=args.lang or load_lang(_LANG),
-               title="%s@%s" % (args.repo, ref),
-               exit_after=args.tui_exit_after).run()
-        stats = downloader.stats
-    else:
-        stats = downloader.run()
+    print(m("start"), flush=True)
+    stats = downloader.run()
 
     print("\n" + stats.summary(_LANG))
     print("%s: %s" % (m("done.location"), os.path.abspath(dest)))
@@ -567,14 +550,10 @@ def build_parser(advanced: bool = False) -> argparse.ArgumentParser:
     opt(get, "--yes", action="store_true", help="help.yes")
     opt(get, "--retry-failed", action="store_true",
         help="help.retry_failed")
-    opt(get, "--tui-exit-after", type=float, default=0.0, metavar="SECONDS",
-        help="help.tui_exit_after")
     opt(get, "--no-probe", action="store_true",
         help="help.no_probe")
     opt(get, "--dry-run", action="store_true", help="help.dry_run")
     opt(get, "--quiet", action="store_true", help="help.quiet")
-    opt(get, "--no-tui", action="store_true",
-        help="help.no_tui")
     opt(get, "--lang", choices=("en", "zh"), default=None,
         help="help.lang")
     opt(get, "--log", default=None, help="help.log")

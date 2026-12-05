@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "Apache-2.0" }
 authors = [{ name = "ghdl contributors" }]
-keywords = ["github", "mirror", "downloader", "parallel", "resume", "proxy", "tui"]
+keywords = ["github", "mirror", "downloader", "parallel", "resume", "proxy"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Environment :: Console",
@@ -34,7 +34,7 @@ dev = ["ruff>=0.6", "build>=1.0", "twine>=5.0"]
 ghdl = "ghdl.cli:main"
 
 [tool.setuptools]
-packages = ["ghdl", "ghdl.tui"]
+packages = ["ghdl"]
 
 [tool.setuptools.dynamic]
 version = { attr = "ghdl._version.__version__" }

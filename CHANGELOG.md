@@ -4,6 +4,24 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.2.3] — 2026-12-05
+
+### Removed
+- **全屏界面（TUI）整体移除**：`ghdl/tui/`、`ghdl/job.py`、`tests/test_tui.py`、
+  `tests/test_render.py`、`docs/tui.md`、`docs/tui-design.md` 全部删除。
+  在 Windows 上键盘响应不可靠（下载结束后按键被吞、`esc` 误取消），
+  维护成本高于收益，交互改为**逐行进度**这一条路径，跨平台行为完全一致。
+- 相关参数与配置项一并删除：`--tui`、`--no-tui`、`--tui-exit-after`、`tui = true`。
+- 为 TUI 服务的内部结构（逐文件状态表、单文件重试、`Job` 快照）同时清理。
+
+### Changed
+- 下载开始前的那行提示改为"Ctrl+C 可中断，重跑会续传"，不再提按键。
+- 运行中调整参数仍可用 `DEST/.ghdl/control`：`threads N`、`switch NAME`、
+  `strategy rotate`、`pause`、`resume`。
+
+### Note
+- 测试数量从 127 降到 75（删除 52 个界面相关用例）。
+
 ## [1.2.2] — 2026-12-05
 
 修 CI 上暴露的两个跨平台问题（本地跑不出来，因为本地只有 Python 3.14 + 中文控制台）。

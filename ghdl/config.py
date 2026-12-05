@@ -31,7 +31,6 @@ DEFAULTS = {
     "order": "size-asc",
     "name_policy": None,          # None -> platform default (see validate)
     "lang": "",
-    "tui": True,
     "chunk_size": 0,
     "chunk_threads": 4,
     "timeout": 60.0,
@@ -54,7 +53,6 @@ ARG_NAMES = {
     "retries": "retries",
     "rotate_every": "rotate_every",
     "lang": "lang",
-    "tui": "tui",
 }
 
 ENUMS = {
@@ -65,7 +63,6 @@ ENUMS = {
     "mirror_strategy": ("failover", "rotate", "pin"),
 }
 
-BOOL_KEYS = ("tui",)
 
 
 class ConfigError(ValueError):
@@ -260,9 +257,6 @@ def validate(raw: dict) -> dict:
         raise ConfigError("config timeout must be a number") from None
     if settings["timeout"] <= 0:
         raise ConfigError("config timeout must be > 0")
-
-    for key in BOOL_KEYS:
-        settings[key] = bool(settings[key])
 
     if not isinstance(settings["pin"], str):
         raise ConfigError("config pin must be a string")
