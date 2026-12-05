@@ -8,4 +8,4 @@ submodules such as this one are still importable.  Importing the version from
 here keeps ``python -m ghdl`` working in that situation.
 """
 
-__version__ = "1.3.0"
+__version__ = "1.4.0"

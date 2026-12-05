@@ -137,6 +137,58 @@ class GitHubApi:
         return base64.b64decode(data["content"])
 
 
+    def list_repos(self, owner: str, limit: int = 100, sort: str = "updated") -> list[dict]:
+        """Repositories of a user or organisation (paged)."""
+        rows: list[dict] = []
+        for kind in ("users", "orgs"):
+            page = 1
+            try:
+                while len(rows) < limit:
+                    batch = self._json("/%s/%s/repos?per_page=100&page=%d&sort=%s"
+                                       % (kind, urllib.parse.quote(owner), page, sort))
+                    if not isinstance(batch, list) or not batch:
+                        break
+                    for item in batch:
+                        rows.append({
+                            "name": item.get("name", ""),
+                            "full_name": item.get("full_name", ""),
+                            "size_kb": item.get("size", 0),
+                            "default_branch": item.get("default_branch") or "main",
+                            "updated": (item.get("pushed_at") or item.get("updated_at") or "")[:10],
+                            "private": bool(item.get("private")),
+                            "fork": bool(item.get("fork")),
+                            "description": (item.get("description") or "").strip(),
+                        })
+                        if len(rows) >= limit:
+                            break
+                    page += 1
+                return rows
+            except ApiError as exc:
+                if exc.status in (404, 403):
+                    continue
+                raise
+        return rows
+
+
+def connect_owner(owner: str, bases: list[str] | None = None,
+                  token: str | None = None, timeout: float = 30.0) -> GitHubApi:
+    """Return an API client that can list ``owner``'s repositories."""
+    last: Exception | None = None
+    for base in (bases or API_BASES):
+        api = GitHubApi(base, token=token, timeout=timeout, retries=1)
+        try:
+            api._json("/users/%s" % urllib.parse.quote(owner))
+            return api
+        except ApiError as exc:
+            last = exc
+            try:
+                api._json("/orgs/%s" % urllib.parse.quote(owner))
+                return api
+            except ApiError:
+                continue
+    raise ApiError("cannot look up %r (last error: %r)" % (owner, last))
+
+
 def connect(owner: str, repo: str, ref: str, bases: list[str] | None = None,
             token: str | None = None, timeout: float = 30.0) -> tuple[GitHubApi, str]:
     """Return ``(api, commit_sha)`` using the first API base that answers."""

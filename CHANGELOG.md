@@ -4,6 +4,34 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.4.0] — 2026-12-05
+
+新增 7 个子命令，覆盖"下完之后"的日常操作。
+
+### Added
+- **`ghdl status`**：查看目录里已下多少、还差多少、失败几个；不联网
+  （有 `manifest.json` 按它比对，否则按 `selected.txt` 检查存在性）。
+- **`ghdl resume`**：读取 `DEST/.ghdl/run.json` 原样续传，不用重敲参数。
+  `get` 现在会在开始前写这份记录。
+- **`ghdl sync`**：增量更新，只下新增/变更的文件；默认按大小判断，
+  `--check sha1` 按内容判断；`--delete` 删除仓库里已不存在的本地文件；
+  `-n` 只看计划；结束后刷新 manifest。
+- **`ghdl clean`**：清理 `*.part` 残留，`--state` 连状态文件、`--cache` 连目录树缓存。
+- **`ghdl repos OWNER`**：列出用户/组织的仓库（名称、大小、默认分支、更新时间），
+  支持 `--sort`、`--limit`、`--json`。
+- **`ghdl config`**：`show / get / set / unset / path`，直接编辑 `ghdl.toml`，
+  写入前会校验键名与取值。
+- **`ghdl manifest`**：生成 `DEST/.ghdl/manifest.json`（path/size/sha1），
+  `--check` 比对新增/移除/变更，`-o` 写到别处。
+- 上述命令都支持 `--json`。
+
+### Changed
+- `get` 的下载流程抽成公共函数，`sync` 与 `resume` 复用同一套镜像探测与统计。
+- `ghdl --help` 增加"命令一览"，README 同步。
+
+### Note
+- 测试 90 → 110（新增 `tests/test_state.py` 与 10 个离线命令用例）。
+
 ## [1.3.0] — 2026-12-05
 
 命令行体验优化，向后兼容（旧写法仍然可用）。

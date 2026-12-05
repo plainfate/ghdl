@@ -24,6 +24,8 @@ ghdl/
   fetch.py      单文件传输：重试、原子改名、分块
   pool.py       worker 池、自适应并发、逐文件状态、报告
   gitmeta.py    `ghdl attach` —— 只拉元数据、重建索引
+  state.py      run.json / manifest / 本地扫描（status、resume、sync 用）
+  arghelp.py    参数辅助：可重复通配符、人类可读大小
   paths.py      Windows 安全文件名、长路径、URL 编码
   verify.py     git blob sha1
   messages.py   命令行文案（中文默认，英文可选）

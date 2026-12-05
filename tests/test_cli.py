@@ -81,5 +81,103 @@ class CliSmokeTest(unittest.TestCase):
             self.assertEqual(data["mirror_strategy"], "failover")
 
 
+class OfflineCommandTest(unittest.TestCase):
+    """status / resume / clean / config / manifest touch only local state."""
+
+    def _run(self, args, cwd=None):
+        env = dict(os.environ)
+        env["PYTHONPATH"] = ROOT
+        return subprocess.run([sys.executable, "-m", "ghdl", *args], cwd=cwd or ROOT,
+                              env=env, capture_output=True, timeout=120)
+
+    def test_status_reports_a_prepared_directory(self):
+        from ghdl import state
+
+        with tempfile.TemporaryDirectory() as tmp:
+            state.write_run(tmp, {"repo": "o/r", "ref": "main", "updated": "2026-01-01"})
+            state.write_selected(tmp, ["a.txt"])
+            with open(os.path.join(tmp, "a.txt"), "w", encoding="utf-8") as handle:
+                handle.write("x")
+            result = self._run(["status", "-d", tmp])
+            self.assertEqual(result.returncode, 0, result.stderr)
+            text = result.stdout.decode("utf-8", "replace")
+            self.assertIn("o/r", text)
+            self.assertIn("1", text)
+
+    def test_status_without_state_fails_helpfully(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            result = self._run(["status", "-d", tmp])
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("下一步", result.stderr.decode("utf-8", "replace"))
+
+    def test_status_json(self):
+        from ghdl import state
+
+        with tempfile.TemporaryDirectory() as tmp:
+            state.write_run(tmp, {"repo": "o/r", "ref": "main"})
+            state.write_selected(tmp, ["a.txt"])
+            result = self._run(["status", "-d", tmp, "--json"])
+            self.assertEqual(result.returncode, 0, result.stderr)
+            import json as _json
+
+            data = _json.loads(result.stdout.decode("utf-8"))
+            self.assertEqual(data["repo"], "o/r")
+            self.assertEqual(data["files"], 1)
+            self.assertEqual(data["missing"], 1)
+
+    def test_resume_json_reads_run_state(self):
+        from ghdl import state
+
+        with tempfile.TemporaryDirectory() as tmp:
+            state.write_run(tmp, {"repo": "o/r", "ref": "main", "threads": 8})
+            result = self._run(["resume", "-d", tmp, "--json"])
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn(b"o/r", result.stdout)
+
+    def test_resume_without_state_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            result = self._run(["resume", "-d", tmp])
+            self.assertEqual(result.returncode, 2)
+
+    def test_clean_removes_part_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            leftover = os.path.join(tmp, "x.bin.part")
+            with open(leftover, "wb") as handle:
+                handle.write(b"junk")
+            result = self._run(["clean", "-d", tmp, "-y"])
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertFalse(os.path.exists(leftover))
+
+    def test_clean_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "y.bin.part"), "wb") as handle:
+                handle.write(b"junk")
+            result = self._run(["clean", "-d", tmp, "--json"])
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn(b"part_files", result.stdout)
+
+    def test_config_set_and_get(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "ghdl.toml")
+            result = self._run(["config", "set", "threads", "16", "--file", path])
+            self.assertEqual(result.returncode, 0, result.stderr)
+            result = self._run(["config", "get", "threads", "--file", path])
+            self.assertEqual(result.stdout.strip(), b"16")
+            result = self._run(["config", "show", "--file", path, "--json"])
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn(b'"threads": 16', result.stdout)
+
+    def test_config_rejects_unknown_key(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "ghdl.toml")
+            result = self._run(["config", "set", "nope", "1", "--file", path])
+            self.assertEqual(result.returncode, 2)
+
+    def test_config_path(self):
+        result = self._run(["config", "path"])
+        self.assertEqual(result.returncode, 0)
+        self.assertTrue(result.stdout.strip())
+
+
 if __name__ == "__main__":
     unittest.main()

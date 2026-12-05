@@ -47,6 +47,27 @@ python -m ghdl verify owner/repo -d <仓库名> --verify sha1
 | 改完想推回 GitHub | `ghdl attach owner/repo -d <仓库名>` |
 | 生成配置文件 | `ghdl init` |
 
+## 命令一览
+
+| 命令 | 作用 |
+|---|---|
+| `ghdl get owner/repo` | 下载（并行、可续） |
+| `ghdl status` | 看目录里已下了什么、还差多少（不联网） |
+| `ghdl resume` | 续传上一次下载，不用重敲参数 |
+| `ghdl sync owner/repo` | 只下新增/变更的文件（维护镜像用） |
+| `ghdl verify owner/repo` | 校验文件完整性（大小或 sha1） |
+| `ghdl manifest owner/repo` | 生成/比对文件清单 |
+| `ghdl list owner/repo` | 只看目录，不下载 |
+| `ghdl repos owner` | 列出某人的仓库，下之前先看大小 |
+| `ghdl mirrors owner/repo` | 实测每个镜像的速度 |
+| `ghdl doctor owner/repo` | 体检：网络、镜像、磁盘、配置 |
+| `ghdl attach owner/repo` | 给下载好的目录补 git 元数据 |
+| `ghdl clean` | 清理 `.part` 残留和过期状态 |
+| `ghdl config` | 读写 `ghdl.toml` |
+| `ghdl init` | 生成配置文件 |
+
+完整说明见 [docs/usage.md](docs/usage.md)。
+
 ## 下载时看到什么
 
 默认是**逐行刷新的进度**（每 2 秒一行，重定向到文件时每 10 秒一行）：

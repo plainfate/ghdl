@@ -185,6 +185,121 @@ ghdl init --force         # 覆盖
 
 ---
 
+## status —— 查看目录里已下了什么
+
+```powershell
+ghdl status                      # 当前目录
+ghdl status -d D:\Prolet        # 指定目录
+ghdl status -d D:\Prolet --json # 机器可读
+```
+
+```
+  仓库      plainfate/Prolet
+  目录      D:\Prolet
+  文件      8378 个：已下 8376，缺失 2，大小不符 0
+  体积      已下 19.5 GiB，待补 23.4 MiB
+  失败      0
+  磁盘      19.5 GiB / 8390
+  上次运行  2026-12-05 11:20:00
+```
+
+**不联网**：有 `manifest.json` 就按它比对，没有就按 `selected.txt` 检查文件在不在。
+`体积` 一栏在没有清单时显示 `—`。
+
+---
+
+## resume —— 续传上一次下载
+
+```powershell
+ghdl resume                      # 在下载目录里执行
+ghdl resume -d D:\Prolet        # 或者指定目录
+ghdl resume -d D:\Prolet --json # 只看记录了什么
+```
+
+`get` 会把本次的仓库、分支、过滤条件、并发等写进 `DEST/.ghdl/run.json`，
+`resume` 读出来原样再跑一次，所以不用重新敲长命令。找不到记录时退出码 2。
+
+---
+
+## sync —— 只下新增/变更的文件
+
+```powershell
+ghdl sync owner/repo -d D:\mirror            # 增量更新
+ghdl sync owner/repo -d D:\mirror -n         # 只看计划
+ghdl sync owner/repo -d D:\mirror --check sha1   # 按内容判断（慢但准）
+ghdl sync owner/repo -d D:\mirror --delete   # 同时删除仓库里已没有的文件
+```
+
+```
+同步 plainfate/ghdl @ main
+  新增 26，变更 3，未变 7，仓库已无 0
+  需要下载 197.8 KiB
+```
+
+默认按**大小**判断是否变化（秒级）；`--check sha1` 会读全部本地文件算哈希。
+同步结束后会刷新 `DEST/.ghdl/manifest.json`。
+
+---
+
+## clean —— 清理残留
+
+```powershell
+ghdl clean -d D:\Prolet             # 只清 *.part
+ghdl clean -d D:\Prolet --state     # 连状态文件一起清
+ghdl clean -d D:\Prolet --cache     # 顺便清目录树缓存
+ghdl clean -d D:\Prolet -y --json
+```
+
+默认会先问一次；`-y` 直接执行。清理前会告诉你将释放多少空间。
+
+---
+
+## repos —— 列出某人的仓库
+
+```powershell
+ghdl repos plainfate --limit 10
+ghdl repos plainfate --sort pushed --json
+```
+
+```
+plainfate 有 5 个仓库：
+仓库           大小       默认分支  更新于
+-------------  ---------  --------  ----------
+ghdl           157.0 KiB  main      2026-12-05
+Prolet         26.7 GiB   master    2026-11-14
+```
+
+下之前先看看有多大，避免一上来就下 26 GiB。
+
+---
+
+## config —— 读写配置
+
+```powershell
+ghdl config show                     # 当前生效的设置（含来源）
+ghdl config get threads              # 读一个键
+ghdl config set threads 16           # 写一个键（没有文件会创建）
+ghdl config unset threads            # 删掉，回到默认
+ghdl config path                     # 配置文件会在哪
+ghdl config show --file D:\my.toml  # 指定文件
+```
+
+---
+
+## manifest —— 文件清单
+
+```powershell
+ghdl manifest owner/repo -d D:\Prolet          # 写入 DEST/.ghdl/manifest.json
+ghdl manifest owner/repo -d D:\Prolet -o m.json  # 写到别处
+ghdl manifest owner/repo -d D:\Prolet --check  # 和上次的清单比差异
+ghdl manifest owner/repo -d D:\Prolet --json   # 输出整份清单
+```
+
+清单含 `path / size / sha1`，可用于核对、审计，或作为 `status` 的比对基准。
+`--check` 会列出新增/移除/变更的文件，有差异时退出码为 1。
+
+---
+
 ## 退出码
 
 | 码 | 含义 |

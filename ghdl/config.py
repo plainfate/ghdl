@@ -283,6 +283,43 @@ def apply(args) -> list[str]:
     return used
 
 
+
+def dump(settings: dict) -> str:
+    """Render settings back to TOML (the subset this project uses)."""
+    lines = ["# ghdl configuration — written by `ghdl config`", ""]
+    for key, value in settings.items():
+        if key not in DEFAULTS:
+            continue
+        if isinstance(value, bool):
+            lines.append("%s = %s" % (key, "true" if value else "false"))
+        elif isinstance(value, (int, float)):
+            lines.append("%s = %s" % (key, value))
+        elif isinstance(value, (list, tuple)):
+            items = ", ".join('"%s"' % str(item).replace('"', '\\"') for item in value)
+            lines.append("%s = [%s]" % (key, items))
+        else:
+            lines.append('%s = "%s"' % (key, str(value).replace('"', '\\"')))
+    return "\n".join(lines) + "\n"
+
+
+def write_settings(path: str, settings: dict) -> None:
+    target = Path(path).expanduser()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(dump(settings), encoding="utf-8")
+
+
+def read_raw(path: str | None = None) -> tuple[dict, Path | None]:
+    """Load the config file without validation (used by ``ghdl config``)."""
+    if path:
+        target = Path(path).expanduser()
+        if not target.is_file():
+            raise ConfigError("config file not found: %s" % target)
+        return parse(target.read_text(encoding="utf-8")), target
+    found = discover()
+    if found is None:
+        return {}, None
+    return parse(found.read_text(encoding="utf-8")), found
+
 def write_template(path: str) -> Path:
     target = Path(path).expanduser()
     target.parent.mkdir(parents=True, exist_ok=True)

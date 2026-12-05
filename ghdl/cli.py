@@ -1,4 +1,8 @@
-"""Command line interface: ``ghdl get | list | verify | mirrors | doctor | init``."""
+"""Command line interface.
+
+Subcommands: get, list, verify, mirrors, doctor, attach, init,
+status, resume, sync, clean, repos, config, manifest.
+"""
 
 from __future__ import annotations
 
@@ -21,6 +25,7 @@ from . import config as config_mod
 from . import gitmeta
 from . import mirrors as mirrors_mod
 from . import pool
+from . import state as state_mod
 from .paths import display_width, human_bytes, local_path
 from .verify import MISSING, OK, SHA, SIZE, check_file
 
@@ -30,8 +35,8 @@ REPO_RE = re.compile(r"([^/]+)/([^/@]+?)(?:\.git)?(?:@([^/]+))?$")
 _LANG = os.environ.get("GHDL_LANG", "zh")
 
 
-def m(key: str, **kwargs) -> str:
-    return messages.t(_LANG, key, **kwargs)
+def m(name: str, **kwargs) -> str:
+    return messages.t(_LANG, name, **kwargs)
 
 
 def force_utf8_streams() -> None:
@@ -233,50 +238,8 @@ def cmd_mirrors(args) -> int:
     return 0
 
 
-def cmd_get(args) -> int:
-    dest = args.dest or args.repo
-    api, sha, entries = build_api(args, quiet=args.quiet)
-    ref = default_ref(api, args.owner, args.repo, args.ref)
-    entries = match_paths(entries, arghelp.join_globs(args.include),
-                          arghelp.join_globs(args.exclude))
-    if args.min_size:
-        entries = [e for e in entries if e.size >= args.min_size]
-    if args.max_size:
-        entries = [e for e in entries if e.size <= args.max_size]
-    if not entries:
-        print(m("nothing"), file=sys.stderr)
-        return 2
-    if args.limit:
-        entries = entries[: args.limit]
-
-    if args.retry_failed:
-        report = os.path.join(dest, pool.STATE_DIR, pool.FAILED_FILE)
-        if not os.path.exists(report):
-            print(m("retry.nolist", path=report), file=sys.stderr)
-            return 2
-        with open(report, encoding="utf-8-sig") as handle:   # tolerate a BOM
-            wanted = {line.split("\t", 1)[0].strip() for line in handle if line.strip()}
-        entries = [e for e in entries if e.path in wanted]
-        if not entries:
-            print(m("retry.empty"))
-            return 0
-        print(m("retrying", count=len(entries)), flush=True)
-
-    total = sum(e.size for e in entries)
-    print(m("get.header", repo=args.repo, ref=ref, files=len(entries),
-            size=human_bytes(total), policy=describe_policy(args)), flush=True)
-    if args.dry_run:
-        for entry in entries:
-            print("%12d  %s" % (entry.size, entry.path))
-        return 0
-
-    decision = confirm_plan(dest, len(entries), total, args.yes)
-    if decision is None:
-        return 4
-    if not decision:
-        print(m("plan.cancelled"))
-        return 0
-
+def _download_entries(args, api, ref, entries, dest: str, remember: bool = True) -> int:
+    """Probe mirrors, run the downloader and report. Shared by get/sync/resume."""
     mirror_set = make_mirror_set(args, ref)
     sample = mirrors_mod.pick_sample(entries)
     if args.no_probe:
@@ -327,6 +290,27 @@ def cmd_get(args) -> int:
         chunk_threads=args.chunk_threads, quiet=args.quiet, log_path=args.log,
         control_path=control_path, rotate_every=args.rotate_every,
         lang=args.lang or _LANG)
+    if remember:
+        state_mod.write_run(dest, {
+            "repo": "%s/%s" % (args.owner, args.repo),
+            "ref": ref,
+            "dest": os.path.abspath(dest),
+            "include": arghelp.join_globs(args.include),
+            "exclude": arghelp.join_globs(args.exclude),
+            "min_size": args.min_size,
+            "max_size": args.max_size,
+            "threads": args.threads,
+            "verify": args.verify,
+            "order": args.order,
+            "name_policy": args.name_policy,
+            "mirror": args.mirror,
+            "mirror_strategy": args.mirror_strategy,
+            "pin": args.pin,
+            "chunk_size": args.chunk_size,
+            "retries": args.retries,
+            "files": len(entries),
+            "bytes": sum(e.size for e in entries),
+        })
     print(m("start"), flush=True)
     stats = downloader.run()
 
@@ -338,6 +322,93 @@ def cmd_get(args) -> int:
         print(m("done.retry_hint"))
         return 1
     return 0
+
+
+def _get_args(**overrides) -> argparse.Namespace:
+    """A Namespace carrying every option ``cmd_get`` expects (for resume/sync)."""
+    base = dict(
+        dest=None, ref="HEAD", include=None, exclude=None, limit=0, timeout=60.0,
+        token=None, api_mirror=None,
+        cache_dir=os.path.join(tempfile.gettempdir(), "ghdl-cache"), no_cache=False,
+        config=None, no_config=False, mirror=None, mirror_strategy=None, pin=None,
+        threads=None, verify=None, yes=True, retry_failed=False, no_probe=False,
+        dry_run=False, quiet=False, lang=None, log=None, min_size=0, max_size=0,
+        order=None, name_policy=None, retries=None, chunk_size=None,
+        chunk_threads=None, rotate_every=None, control_file=None, owner="", repo="",
+    )
+    base.update(overrides)
+    return argparse.Namespace(**base)
+
+
+def _fill_defaults(args) -> None:
+    """Give a subcommand the options it does not declare but the pipeline needs."""
+    for key, value in vars(_get_args()).items():
+        if not hasattr(args, key):
+            setattr(args, key, value)
+
+
+def _human_table(rows, headers) -> str:
+    """Simple aligned table (CJK aware)."""
+    widths = [display_width(h) for h in headers]
+    for row in rows:
+        for index, cell in enumerate(row):
+            widths[index] = max(widths[index], display_width(str(cell)))
+    out = []
+    header = "  ".join(str(h) + " " * (widths[i] - display_width(str(h)))
+                       for i, h in enumerate(headers))
+    out.append(header)
+    out.append("  ".join("-" * w for w in widths))
+    for row in rows:
+        out.append("  ".join(str(c) + " " * (widths[i] - display_width(str(c)))
+                             for i, c in enumerate(row)))
+    return "\n".join(out)
+
+
+def cmd_get(args) -> int:
+    dest = args.dest or args.repo
+    api, sha, entries = build_api(args, quiet=args.quiet)
+    ref = default_ref(api, args.owner, args.repo, args.ref)
+    entries = match_paths(entries, arghelp.join_globs(args.include),
+                          arghelp.join_globs(args.exclude))
+    if args.min_size:
+        entries = [e for e in entries if e.size >= args.min_size]
+    if args.max_size:
+        entries = [e for e in entries if e.size <= args.max_size]
+    if not entries:
+        print(m("nothing"), file=sys.stderr)
+        return 2
+    if args.limit:
+        entries = entries[: args.limit]
+
+    if args.retry_failed:
+        report = os.path.join(dest, pool.STATE_DIR, pool.FAILED_FILE)
+        if not os.path.exists(report):
+            print(m("retry.nolist", path=report), file=sys.stderr)
+            return 2
+        with open(report, encoding="utf-8-sig") as handle:   # tolerate a BOM
+            wanted = {line.split("\t", 1)[0].strip() for line in handle if line.strip()}
+        entries = [e for e in entries if e.path in wanted]
+        if not entries:
+            print(m("retry.empty"))
+            return 0
+        print(m("retrying", count=len(entries)), flush=True)
+
+    total = sum(e.size for e in entries)
+    print(m("get.header", repo=args.repo, ref=ref, files=len(entries),
+            size=human_bytes(total), policy=describe_policy(args)), flush=True)
+    if args.dry_run:
+        for entry in entries:
+            print("%12d  %s" % (entry.size, entry.path))
+        return 0
+
+    decision = confirm_plan(dest, len(entries), total, args.yes)
+    if decision is None:
+        return 4
+    if not decision:
+        print(m("plan.cancelled"))
+        return 0
+
+    return _download_entries(args, api, ref, entries, dest)
 
 
 def cmd_verify(args) -> int:
@@ -506,6 +577,405 @@ def cmd_init(args) -> int:
 
 
 # ---------------------------------------------------------------- argparse
+# ---------------------------------------------------------------- status
+def cmd_status(args) -> int:
+    root = args.dest or "."
+    info = state_mod.read_run(root)
+    if info is None:
+        found = state_mod.find_run(root)
+        if found:
+            root, info = found
+    manifest = state_mod.read_manifest(root)
+    selected = state_mod.read_selected(root)
+    failures = state_mod.read_failures(root)
+
+    if info is None and manifest is None and not selected:
+        print(m("status.none", path=os.path.abspath(root)), file=sys.stderr)
+        print(m("status.none_hint"), file=sys.stderr)
+        return 2
+
+    entries = []
+    if manifest:
+        entries = [api_mod.Entry(f.get("path", ""), f.get("size", 0), f.get("sha1", ""))
+                   for f in manifest.get("files", []) if f.get("path")]
+    result = None
+    present = missing = changed = 0
+    bytes_present = bytes_missing = 0
+    if entries:
+        result = state_mod.scan(root, entries, "size")
+        present, missing, changed = len(result["ok"]), len(result["missing"]), len(result["changed"])
+        bytes_present, bytes_missing = result["bytes_ok"], result["bytes_missing"]
+    elif selected:
+        for rel in selected:
+            if os.path.exists(local_path(root, rel)):
+                present += 1
+            else:
+                missing += 1
+
+    disk_bytes, disk_files = state_mod.disk_usage(root)
+    payload = {
+        "dest": os.path.abspath(root),
+        "repo": (info or {}).get("repo") or (manifest or {}).get("repo") or "",
+        "ref": (info or {}).get("ref") or (manifest or {}).get("ref") or "",
+        "files": len(entries) or len(selected),
+        "present": present,
+        "missing": missing,
+        "changed": changed,
+        "bytes_present": bytes_present,
+        "bytes_missing": bytes_missing,
+        "disk_bytes": disk_bytes,
+        "disk_files": disk_files,
+        "failed": len(failures),
+        "last_run": (info or {}).get("updated") or (manifest or {}).get("created") or "",
+    }
+    if args.json:
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return 0
+
+    rows = [
+        (m("status.repo"), payload["repo"] or "-"),
+        (m("status.dest"), payload["dest"]),
+        (m("status.files"), m("status.files_value", total=payload["files"], present=present,
+                              missing=missing, changed=changed)),
+        (m("status.size"),
+         m("status.size_value", present=human_bytes(bytes_present),
+           missing=human_bytes(bytes_missing)) if entries else "—"),
+        (m("status.failed"), str(len(failures))),
+        (m("status.disk"), "%s / %d" % (human_bytes(disk_bytes), disk_files)),
+        (m("status.last"), payload["last_run"] or "-"),
+    ]
+    width = max(display_width(row[0]) for row in rows)
+    for key, value in rows:
+        print("  %s%s" % (key + " " * (width - display_width(key) + 2), value))
+    if missing or changed:
+        print("\n" + m("status.hint_repair"))
+    return 0
+
+
+# ---------------------------------------------------------------- resume
+def cmd_resume(args) -> int:
+    found = state_mod.find_run(args.dest or ".")
+    if found is None:
+        print(m("resume.none"), file=sys.stderr)
+        print(m("resume.none_hint"), file=sys.stderr)
+        return 2
+    root, info = found
+    if args.json:
+        print(json.dumps(info, ensure_ascii=False, indent=2))
+        return 0
+    try:
+        owner, repo, _ = parse_repo(info.get("repo", ""))
+    except SystemExit:
+        print(m("resume.bad", info=info.get("repo")), file=sys.stderr)
+        return 2
+
+    overrides = dict(
+        owner=owner, repo=repo, dest=root, ref=info.get("ref") or "HEAD",
+        min_size=info.get("min_size") or 0, max_size=info.get("max_size") or 0,
+        threads=info.get("threads"), verify=info.get("verify"), order=info.get("order"),
+        name_policy=info.get("name_policy"), mirror=info.get("mirror"),
+        mirror_strategy=info.get("mirror_strategy"), pin=info.get("pin"),
+        chunk_size=info.get("chunk_size"), retries=info.get("retries"),
+        quiet=args.quiet, log=args.log, dry_run=args.dry_run,
+        no_probe=args.no_probe, yes=not args.ask,
+    )
+    for key in ("include", "exclude"):
+        value = info.get(key)
+        overrides[key] = [value] if value else None
+    print(m("resume.start", repo=info.get("repo", "?"), dest=os.path.abspath(root)), flush=True)
+    return cmd_get(_get_args(**overrides))
+
+
+# ---------------------------------------------------------------- sync
+def cmd_sync(args) -> int:
+    _fill_defaults(args)
+    dest = args.dest or args.repo
+    api, sha, entries = build_api(args)
+    ref = default_ref(api, args.owner, args.repo, args.ref)
+    entries = match_paths(entries, arghelp.join_globs(args.include),
+                          arghelp.join_globs(args.exclude))
+    if args.min_size:
+        entries = [e for e in entries if e.size >= args.min_size]
+    if args.max_size:
+        entries = [e for e in entries if e.size <= args.max_size]
+    if not entries:
+        print(m("nothing"), file=sys.stderr)
+        return 2
+
+    mode = args.check or "size"
+    result = state_mod.scan(dest, entries, mode)
+    added, updated = result["missing"], result["changed"]
+    orphans = state_mod.orphans(dest, entries) if os.path.isdir(dest) else []
+    payload = {
+        "dest": os.path.abspath(dest),
+        "repo": "%s/%s" % (args.owner, args.repo),
+        "ref": ref,
+        "added": len(added),
+        "updated": len(updated),
+        "unchanged": len(result["ok"]),
+        "removed": len(orphans),
+        "bytes_needed": result["bytes_missing"],
+    }
+    if args.json:
+        payload["files"] = {"added": [e.path for e in added],
+                            "updated": [e.path for e in updated],
+                            "removed": orphans}
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        if args.dry_run or not (added or updated):
+            return 0
+    else:
+        print(m("sync.header", repo=payload["repo"], ref=ref), flush=True)
+        print("  " + m("sync.counts", added=len(added), updated=len(updated),
+                       unchanged=len(result["ok"]), removed=len(orphans)))
+        if added or updated:
+            print("  " + m("sync.need", size=human_bytes(result["bytes_missing"])))
+        if args.dry_run:
+            for entry in (added + updated)[: args.limit or len(added + updated)]:
+                print("  %12d  %s" % (entry.size, entry.path))
+            return 0
+
+    if args.delete and orphans:
+        if not args.yes:
+            print("\n" + m("sync.delete_prompt", count=len(orphans)))
+            try:
+                if input("  " + m("plan.start")).strip().lower() not in ("", "y", "yes"):
+                    orphans = []
+            except (EOFError, OSError):
+                orphans = []
+        for rel in orphans:
+            try:
+                os.remove(local_path(dest, rel))
+            except OSError:
+                pass
+        if orphans:
+            print("  " + m("sync.deleted", count=len(orphans)))
+
+    todo = added + updated
+    if not todo:
+        print(m("sync.uptodate"))
+        state_mod.write_manifest(dest, payload["repo"], ref, sha, entries)
+        return 0
+
+    decision = confirm_plan(dest, len(todo), result["bytes_missing"], args.yes)
+    if decision is None:
+        return 4
+    if not decision:
+        print(m("plan.cancelled"))
+        return 0
+
+    code = _download_entries(args, api, ref, todo, dest, remember=False)
+    state_mod.write_manifest(dest, payload["repo"], ref, sha, entries)
+    return code
+
+
+# ---------------------------------------------------------------- clean
+def cmd_clean(args) -> int:
+    root = args.dest or "."
+    if not os.path.isdir(root):
+        print(m("status.none", path=os.path.abspath(root)), file=sys.stderr)
+        return 2
+
+    parts, freed = [], 0
+    for base, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if d != pool.STATE_DIR]
+        for name in files:
+            if name.endswith(".part"):
+                full = os.path.join(base, name)
+                try:
+                    freed += os.path.getsize(full)
+                except OSError:
+                    pass
+                parts.append(full)
+
+    state_files = []
+    if args.state:
+        for name in (state_mod.RUN_FILE, state_mod.MANIFEST_FILE,
+                     state_mod.SELECTED_FILE, "failed.txt", "renamed.txt"):
+            full = os.path.join(state_mod.state_dir(root), name)
+            if os.path.exists(full):
+                state_files.append(full)
+
+    cache_dir = os.path.join(tempfile.gettempdir(), "ghdl-cache")
+    cache_hit = args.cache and os.path.isdir(cache_dir)
+
+    payload = {"dest": os.path.abspath(root), "part_files": len(parts),
+               "bytes": freed, "state_files": len(state_files), "cache": bool(cache_hit)}
+    if args.json:
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+    else:
+        print(m("clean.header", dest=payload["dest"]))
+        print("  " + m("clean.parts", count=len(parts), size=human_bytes(freed)))
+        if args.state:
+            print("  " + m("clean.state", count=len(state_files)))
+        if args.cache:
+            print("  " + m("clean.cache", path=cache_dir))
+
+    if not (parts or state_files or cache_hit):
+        print(m("clean.nothing"))
+        return 0
+    if not args.yes and not args.json:
+        try:
+            if input("  " + m("clean.confirm")).strip().lower() not in ("", "y", "yes"):
+                print(m("plan.cancelled"))
+                return 0
+        except (EOFError, OSError):
+            pass
+
+    removed = 0
+    for full in parts + state_files:
+        try:
+            os.remove(full)
+            removed += 1
+        except OSError:
+            pass
+    if cache_hit:
+        shutil.rmtree(cache_dir, ignore_errors=True)
+    if not args.json:
+        print(m("clean.done", count=removed, size=human_bytes(freed)))
+    return 0
+
+
+# ---------------------------------------------------------------- repos
+def cmd_repos(args) -> int:
+    token = args.token or os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    bases = [args.api_mirror] if args.api_mirror else None
+    api = api_mod.connect_owner(args.owner, bases=bases, token=token, timeout=args.timeout)
+    rows = api.list_repos(args.owner, limit=args.limit, sort=args.sort)
+    if args.json:
+        print(json.dumps(rows, ensure_ascii=False, indent=2))
+        return 0
+    if not rows:
+        print(m("repos.none", owner=args.owner))
+        return 0
+    table = [[r["name"], human_bytes(r["size_kb"] * 1024), r["default_branch"], r["updated"]]
+             for r in rows]
+    print(m("repos.header", owner=args.owner, count=len(rows)))
+    print(_human_table(table, [m("repos.col_name"), m("repos.col_size"),
+                               m("repos.col_branch"), m("repos.col_updated")]))
+    print("\n" + m("repos.hint", owner=args.owner))
+    return 0
+
+
+# ---------------------------------------------------------------- config
+def cmd_config(args) -> int:
+    action = args.action
+    target = args.file or getattr(args, "config", None)
+    if action == "path":
+        found = config_mod.discover() if not target else None
+        path = str(found or (target or config_mod.user_config_path()))
+        print(path)
+        return 0
+
+    # `set`/`unset` may create the file; reading it is only mandatory otherwise.
+    if action in ("set", "unset") and target and not os.path.exists(target):
+        raw, source = {}, None
+    else:
+        try:
+            raw, source = config_mod.read_raw(target)
+        except config_mod.ConfigError as exc:
+            print(m("err.config", err=exc), file=sys.stderr)
+            return 2
+
+    if action == "show":
+        settings = config_mod.validate(raw)
+        if args.json:
+            print(json.dumps(settings, ensure_ascii=False, indent=2))
+            return 0
+        print(m("config.source", path=str(source) if source else m("config.none")))
+        width = max(display_width(k) for k in settings)
+        for key, value in settings.items():
+            print("  %s%s" % (key + " " * (width - display_width(key) + 2), value))
+        return 0
+
+    if action == "get":
+        if args.key not in config_mod.DEFAULTS:
+            print(m("config.unknown", key=args.key), file=sys.stderr)
+            return 2
+        print(raw.get(args.key, config_mod.DEFAULTS[args.key]))
+        return 0
+
+    if action in ("set", "unset"):
+        if args.key not in config_mod.DEFAULTS:
+            print(m("config.unknown", key=args.key), file=sys.stderr)
+            return 2
+        if action == "unset":
+            raw.pop(args.key, None)
+        else:
+            if args.value is None:
+                print(m("config.need_value", key=args.key), file=sys.stderr)
+                return 2
+            try:
+                raw[args.key] = config_mod._parse_value(args.value)
+            except config_mod.ConfigError:
+                raw[args.key] = args.value
+            config_mod.validate(raw)          # reject nonsense before writing
+        path = str(source or target or config_mod.user_config_path())
+        config_mod.write_settings(path, {**config_mod.validate({}), **raw})
+        print(m("config.written", key=args.key, path=path))
+        return 0
+
+    print(m("config.usage"), file=sys.stderr)
+    return 2
+
+
+# ---------------------------------------------------------------- manifest
+def cmd_manifest(args) -> int:
+    dest = args.dest or args.repo
+    api, sha, entries = build_api(args)
+    ref = default_ref(api, args.owner, args.repo, args.ref)
+    entries = match_paths(entries, arghelp.join_globs(args.include),
+                          arghelp.join_globs(args.exclude))
+    if not entries:
+        print(m("nothing"), file=sys.stderr)
+        return 2
+    repo = "%s/%s" % (args.owner, args.repo)
+
+    if args.check:
+        old = state_mod.read_manifest(dest)
+        if old is None:
+            print(m("manifest.no_old", path=dest), file=sys.stderr)
+            return 2
+        before = {f["path"]: f for f in old.get("files", []) if f.get("path")}
+        after = {e.path: e for e in entries}
+        added = sorted(set(after) - set(before))
+        removed = sorted(set(before) - set(after))
+        changed = sorted(p for p in set(after) & set(before)
+                         if after[p].sha and before[p].get("sha1")
+                         and after[p].sha != before[p]["sha1"])
+        payload = {"added": len(added), "removed": len(removed), "changed": len(changed),
+                   "unchanged": len(set(after) & set(before)) - len(changed),
+                   "added_paths": added[:50], "removed_paths": removed[:50],
+                   "changed_paths": changed[:50]}
+        if args.json:
+            print(json.dumps(payload, ensure_ascii=False, indent=2))
+        else:
+            print(m("manifest.check", repo=repo, added=payload["added"],
+                    removed=payload["removed"], changed=payload["changed"],
+                    unchanged=payload["unchanged"]))
+        return 0 if not (added or removed or changed) else 1
+
+    data = {
+        "repo": repo, "ref": ref, "commit": sha,
+        "created": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "files": [{"path": e.path, "size": e.size, "sha1": e.sha} for e in entries],
+    }
+    if args.output:
+        target = args.output
+        os.makedirs(os.path.dirname(os.path.abspath(target)) or ".", exist_ok=True)
+        with open(target, "w", encoding="utf-8") as handle:
+            json.dump(data, handle, ensure_ascii=False, indent=2)
+    else:
+        state_mod.write_manifest(dest, repo, ref, sha, entries)
+        target = os.path.join(state_mod.state_dir(dest), state_mod.MANIFEST_FILE)
+
+    if args.json:
+        print(json.dumps(data, ensure_ascii=False, indent=2))
+    else:
+        print(m("manifest.written", count=len(entries),
+                size=human_bytes(sum(e.size for e in entries)), path=target))
+    return 0
+
+
 def build_parser(advanced: bool = False) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="ghdl",
@@ -673,12 +1143,93 @@ def build_parser(advanced: bool = False) -> argparse.ArgumentParser:
     opt(attach, "--quiet", action="store_true")
     attach.set_defaults(func=cmd_attach, mirror=None)
 
+    status = subs.add_parser("status", help="show what a directory already contains")
+    opt(status, "-d", "--dest", default=".", metavar="DIR", help="directory to inspect")
+    opt(status, "--json", action="store_true", help="help.json")
+    status.set_defaults(func=cmd_status, mirror=None)
+
+    resume = subs.add_parser("resume", help="continue the last download in a directory")
+    opt(resume, "-d", "--dest", default=".", metavar="DIR", help="directory to resume")
+    opt(resume, "--json", action="store_true", help="help.json")
+    opt(resume, "--ask", action="store_true", help="ask before starting")
+    opt(resume, "--dry-run", "-n", action="store_true", help="help.dry_run")
+    opt(resume, "--no-probe", action="store_true", help="help.no_probe")
+    opt(resume, "--quiet", "-q", action="store_true", help="help.quiet")
+    opt(resume, "--log", "-l", default=None, metavar="FILE", help="help.log")
+    resume.set_defaults(func=cmd_resume, mirror=None)
+
+    sync = subs.add_parser(
+        "sync",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        help="download only new or changed files")
+    common(sync)
+    mirror_options(sync)
+    opt(sync, "-o", "-d", "--dest", default=None, metavar="DIR", help="help.dest")
+    opt(sync, "--check", choices=("size", "sha1"), default=None, help="help.sync_check")
+    opt(sync, "--delete", action="store_true", help="help.sync_delete")
+    opt(sync, "--threads", "-j", default=None, help="help.threads")
+    opt(sync, "--yes", "-y", action="store_true", help="help.yes")
+    opt(sync, "--dry-run", "-n", action="store_true", help="help.dry_run")
+    opt(sync, "--no-probe", action="store_true", help="help.no_probe")
+    opt(sync, "--min-size", type=arghelp.parse_size, default=0, metavar="SIZE",
+        help="help.min_size")
+    opt(sync, "--max-size", type=arghelp.parse_size, default=0, metavar="SIZE",
+        help="help.max_size")
+    opt(sync, "--quiet", "-q", action="store_true", help="help.quiet")
+    opt(sync, "--json", action="store_true", help="help.json")
+    sync.epilog = (
+        "examples:\n"
+        "  ghdl sync owner/repo -d D:\\mirror        # fetch what changed\n"
+        "  ghdl sync owner/repo -d D:\\mirror -n     # show the plan only\n"
+        "  ghdl sync owner/repo -d D:\\mirror --delete   # also drop removed files\n")
+    sync.set_defaults(func=cmd_sync)
+
+    clean = subs.add_parser("clean", help="remove .part leftovers and stale state")
+    opt(clean, "-d", "--dest", default=".", metavar="DIR", help="directory to clean")
+    opt(clean, "--state", action="store_true",
+        help="also delete .ghdl/run.json, manifest, failed/renamed lists")
+    opt(clean, "--cache", action="store_true", help="also clear the tree cache")
+    opt(clean, "--yes", "-y", action="store_true", help="do not ask")
+    opt(clean, "--json", action="store_true", help="help.json")
+    clean.set_defaults(func=cmd_clean, mirror=None)
+
+    repos = subs.add_parser("repos", help="list the repositories of a user or org")
+    opt(repos, "owner", help="GitHub user or organisation")
+    opt(repos, "--limit", type=int, default=30, help="how many to list (default: 30)")
+    opt(repos, "--sort", choices=("updated", "pushed", "full_name", "created"), default="updated",
+        help="sort order (default: updated)")
+    opt(repos, "--json", action="store_true", help="help.json")
+    opt(repos, "--token", "-T", default=None, help="GitHub token (or GITHUB_TOKEN)")
+    opt(repos, "--api-mirror", default=None, help="help.api_mirror")
+    opt(repos, "--timeout", type=float, default=None, help="help.timeout")
+    repos.set_defaults(func=cmd_repos, mirror=None)
+
+    cfg = subs.add_parser("config", help="show or edit ghdl.toml")
+    opt(cfg, "action", choices=("show", "get", "set", "unset", "path"),
+        help="show | get KEY | set KEY VALUE | unset KEY | path")
+    opt(cfg, "key", nargs="?", help="configuration key")
+    opt(cfg, "value", nargs="?", help="new value")
+    opt(cfg, "--file", default=None, metavar="PATH", help="config file to edit")
+    opt(cfg, "--json", action="store_true", help="help.json")
+    cfg.set_defaults(func=cmd_config, mirror=None)
+
+    manifest = subs.add_parser("manifest", help="write or compare a file manifest")
+    common(manifest)
+    opt(manifest, "-o", "-d", "--dest", default=None, metavar="DIR", help="help.dest")
+    opt(manifest, "--output", default=None, metavar="FILE",
+        help="write the manifest here instead of DEST/.ghdl/manifest.json")
+    opt(manifest, "--check", action="store_true",
+        help="compare the remote tree with the stored manifest")
+    opt(manifest, "--json", action="store_true", help="help.json")
+    manifest.set_defaults(func=cmd_manifest, mirror=None)
+
     init = subs.add_parser("init", help="write a starter ghdl.toml")
     opt(init, "path", nargs="?", default=config_mod.FILENAME)
     opt(init, "--force", action="store_true")
     init.set_defaults(func=cmd_init, mirror=None)
 
-    parser._ghdl_subs = [get, listing, verify, mirrors, doctor, attach, init]
+    parser._ghdl_subs = [get, listing, verify, mirrors, doctor, attach, init,
+                         status, resume, sync, clean, repos, cfg, manifest]
     return parser
 
 
