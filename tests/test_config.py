@@ -147,6 +147,16 @@ class DumpTest(unittest.TestCase):
             self.assertEqual(back["timeout"], 12.5)
             self.assertTrue(back["disable_defaults"])
 
+    def test_dump_roundtrips_through_the_fallback_parser(self):
+        """Python 3.10 has no tomllib, so the mini parser must read what we write."""
+        values = ['a"b', "c\\d", "中文/镜像", "x={path}"]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "ghdl.toml")
+            config.write_settings(path, config.validate({"mirrors": values}))
+            with open(path, encoding="utf-8") as handle:
+                data = config._mini_toml(handle.read())
+            self.assertEqual(data["mirrors"], values)
+
     def test_written_file_has_no_bom(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "ghdl.toml")

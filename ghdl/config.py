@@ -132,13 +132,21 @@ def parse(text: str) -> dict:
 
 
 def _strip_comment(text: str) -> str:
-    """Drop a trailing ``# comment`` while respecting quoted strings."""
+    """Drop a trailing ``# comment`` while respecting quoted, escaped strings."""
     quote = None
+    escaped = False
     for index, char in enumerate(text):
+        if escaped:
+            escaped = False
+            continue
+        if quote == '"' and char == "\\":
+            escaped = True
+            continue
         if quote:
             if char == quote:
                 quote = None
-        elif char in "\"'":
+            continue
+        if char in "\"'":
             quote = char
         elif char == "#":
             return text[:index]
@@ -156,7 +164,8 @@ def _parse_value(raw: str):
         quote = value[0]
         if not value.endswith(quote) or len(value) < 2:
             raise ConfigError("unterminated string: %r" % raw)
-        return value[1:-1]
+        inner = value[1:-1]
+        return inner if quote == "'" else _unescape(inner)
     low = value.lower()
     if low in ("true", "false"):
         return low == "true"
@@ -170,14 +179,45 @@ def _parse_value(raw: str):
         raise ConfigError("unsupported value: %r" % raw) from None
 
 
+ESCAPES = {'"': '"', "\\": "\\", "n": "\n", "r": "\r", "t": "\t"}
+
+
+def _unescape(text: str) -> str:
+    """Decode the escapes this project's writer emits (TOML basic strings)."""
+    if "\\" not in text:
+        return text
+    out = []
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if char == "\\" and index + 1 < len(text):
+            nxt = text[index + 1]
+            out.append(ESCAPES.get(nxt, nxt))
+            index += 2
+            continue
+        out.append(char)
+        index += 1
+    return "".join(out)
+
+
 def _split_list(inner: str) -> list[str]:
-    parts, current, quote = [], [], None
+    """Split a TOML array body on top-level commas (quotes and escapes aware)."""
+    parts, current, quote, escaped = [], [], None, False
     for char in inner:
+        if escaped:
+            current.append(char)
+            escaped = False
+            continue
+        if quote == '"' and char == "\\":
+            current.append(char)
+            escaped = True
+            continue
         if quote:
             current.append(char)
             if char == quote:
                 quote = None
-        elif char in "\"'":
+            continue
+        if char in "\"'":
             quote = char
             current.append(char)
         elif char == ",":

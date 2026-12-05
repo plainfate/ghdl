@@ -4,6 +4,21 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.5.2] — 2026-12-05
+
+修 1.5.1 在 Python 3.10 上的回归（CI 三个平台的 py3.10 全红）。
+
+### Fixed
+- 3.10 没有 `tomllib`，配置走回退解析器；而 1.5.1 让写出端开始转义 `\` `"`，
+  回退解析器却不认识转义，导致写出的文件在 3.10 上读回来是错的。
+  现在 `_parse_value` / `_strip_comment` / `_split_list` 都按 TOML 基本字符串处理转义
+  （`\"` `\\` `\n` `\r` `\t`），含 `#`、`=`、引号、反斜杠的值都能原样读回。
+
+### Note
+- 新增用例：把 `dump()` 的产物交给 `_mini_toml` 解析，确保两条解析路径一致
+  （这条用例在任何 Python 版本上都会跑，因此 3.10 的问题不必等到 CI 才发现）。
+- 测试 131 → 132。
+
 ## [1.5.1] — 2026-12-05
 
 一次针对性的 bug 排查，修了 3 个真问题。
