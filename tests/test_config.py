@@ -131,6 +131,30 @@ class BomTest(unittest.TestCase):
         self.assertEqual(data["threads"], 8)
 
 
+class DumpTest(unittest.TestCase):
+    """The writer must produce TOML that reads back unchanged."""
+
+    def test_roundtrip_with_awkward_values(self):
+        values = ['a"b', "c\\d", "中文/镜像", "x={path}", "tab\there"]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "ghdl.toml")
+            settings = config.validate({"mirrors": values, "threads": 8,
+                                        "timeout": 12.5, "disable_defaults": True})
+            config.write_settings(path, settings)
+            back = config.load(path)[0]
+            self.assertEqual(back["mirrors"], values)
+            self.assertEqual(back["threads"], 8)
+            self.assertEqual(back["timeout"], 12.5)
+            self.assertTrue(back["disable_defaults"])
+
+    def test_written_file_has_no_bom(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "ghdl.toml")
+            config.write_settings(path, config.validate({}))
+            with open(path, "rb") as handle:
+                self.assertNotEqual(handle.read(3), b"\xef\xbb\xbf")
+
+
 class AddMirrorSpecTest(unittest.TestCase):
     def test_creates_and_appends(self):
         with tempfile.TemporaryDirectory() as tmp:

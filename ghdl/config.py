@@ -302,6 +302,17 @@ def apply(args) -> list[str]:
 
 
 
+def _quote(value) -> str:
+    """Escape a value for a TOML basic string."""
+    text = str(value)
+    text = (text.replace("\\", "\\\\")
+                .replace('"', '\\"')
+                .replace("\n", "\\n")
+                .replace("\r", "\\r")
+                .replace("\t", "\\t"))
+    return '"%s"' % text
+
+
 def dump(settings: dict) -> str:
     """Render settings back to TOML (the subset this project uses)."""
     lines = ["# ghdl configuration - written by `ghdl config`", ""]
@@ -313,10 +324,9 @@ def dump(settings: dict) -> str:
         elif isinstance(value, (int, float)):
             lines.append("%s = %s" % (key, value))
         elif isinstance(value, (list, tuple)):
-            items = ", ".join('"%s"' % str(item).replace('"', '\\"') for item in value)
-            lines.append("%s = [%s]" % (key, items))
+            lines.append("%s = [%s]" % (key, ", ".join(_quote(item) for item in value)))
         else:
-            lines.append('%s = "%s"' % (key, str(value).replace('"', '\\"')))
+            lines.append("%s = %s" % (key, _quote(value)))
     return "\n".join(lines) + "\n"
 
 

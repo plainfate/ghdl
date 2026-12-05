@@ -732,6 +732,29 @@ def cmd_sync(args) -> int:
     result = state_mod.scan(dest, entries, mode)
     added, updated = result["missing"], result["changed"]
     orphans = state_mod.orphans(dest, entries) if os.path.isdir(dest) else []
+
+    # Deletion happens before the report so the numbers describe what really
+    # happened; a JSON run never deletes without an explicit --yes.
+    deleted: list[str] = []
+    if args.delete and orphans and not args.dry_run:
+        if args.yes:
+            approved = True
+        elif args.json:
+            approved = False
+        else:
+            print("\n" + m("sync.delete_prompt", count=len(orphans)))
+            try:
+                approved = input("  " + m("plan.start")).strip().lower() in ("", "y", "yes")
+            except (EOFError, OSError):
+                approved = False
+        if approved:
+            for rel in orphans:
+                try:
+                    os.remove(local_path(dest, rel))
+                    deleted.append(rel)
+                except OSError:
+                    pass
+
     payload = {
         "dest": os.path.abspath(dest),
         "repo": "%s/%s" % (args.owner, args.repo),
@@ -739,13 +762,15 @@ def cmd_sync(args) -> int:
         "added": len(added),
         "updated": len(updated),
         "unchanged": len(result["ok"]),
-        "removed": len(orphans),
+        "removable": len(orphans),
+        "removed": len(deleted),
         "bytes_needed": result["bytes_missing"],
     }
     if args.json:
         payload["files"] = {"added": [e.path for e in added],
                             "updated": [e.path for e in updated],
-                            "removed": orphans}
+                            "removable": orphans,
+                            "removed": deleted}
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         if args.dry_run or not (added or updated):
             return 0
@@ -753,28 +778,14 @@ def cmd_sync(args) -> int:
         print(m("sync.header", repo=payload["repo"], ref=ref), flush=True)
         print("  " + m("sync.counts", added=len(added), updated=len(updated),
                        unchanged=len(result["ok"]), removed=len(orphans)))
+        if deleted:
+            print("  " + m("sync.deleted", count=len(deleted)))
         if added or updated:
             print("  " + m("sync.need", size=human_bytes(result["bytes_missing"])))
         if args.dry_run:
             for entry in (added + updated)[: args.limit or len(added + updated)]:
                 print("  %12d  %s" % (entry.size, entry.path))
             return 0
-
-    if args.delete and orphans:
-        if not args.yes:
-            print("\n" + m("sync.delete_prompt", count=len(orphans)))
-            try:
-                if input("  " + m("plan.start")).strip().lower() not in ("", "y", "yes"):
-                    orphans = []
-            except (EOFError, OSError):
-                orphans = []
-        for rel in orphans:
-            try:
-                os.remove(local_path(dest, rel))
-            except OSError:
-                pass
-        if orphans:
-            print("  " + m("sync.deleted", count=len(orphans)))
 
     todo = added + updated
     if not todo:
@@ -805,7 +816,7 @@ def cmd_clean(args) -> int:
     for base, dirs, files in os.walk(root):
         dirs[:] = [d for d in dirs if d != pool.STATE_DIR]
         for name in files:
-            if name.endswith(".part"):
+            if ".part" in name and (name.endswith(".part") or name.rsplit(".part", 1)[-1].isdigit()):
                 full = os.path.join(base, name)
                 try:
                     freed += os.path.getsize(full)

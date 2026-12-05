@@ -4,6 +4,27 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.5.1] — 2026-12-05
+
+一次针对性的 bug 排查，修了 3 个真问题。
+
+### Fixed
+- **分块下载失败会抛 `FileNotFoundError`**：某个分块彻底失败后，拼装阶段去读不存在的
+  `.partN`，异常类型既不是 `FetchError`（下载器不会切镜像），信息也毫无意义
+  （`No such file or directory`）。现在先检查分块结果，失败时清理临时文件并抛
+  `FetchError`，提示 `chunk failed: …`。
+- **分块临时文件泄漏**：失败的 `.partN` 会永久留在下载目录里，`ghdl clean` 也清不掉
+  （它只匹配 `.part`）。现在失败即清理，`clean` 同时匹配 `.part` 与 `.partN`。
+- **`ghdl config` 写出的 TOML 不转义反斜杠**：镜像模板里带 `\` 时，写出的文件
+  无法再被解析（`Unescaped '\' in a string`）。现在统一转义 `\` `"` `\n` `\r` `\t`。
+- **`ghdl sync --delete` 的统计与实际不符**：JSON 里 `removed` 报告的是"候选数"，
+  即使没删也照样显示；而且在 `--json` 下还会去读 stdin 等待确认，非交互时静默跳过。
+  现在删除先执行、统计按实际结果输出，`--json` 没有 `--yes` 时绝不删文件。
+
+### Note
+- 测试 126 → 131（新增 `tests/test_fetch.py` 分块与失败清理用例、TOML 写回用例）。
+- 顺带核对：CLI 边界用例 30 项（参数错误、空目录、坏配置、不存在的仓库等）全部符合预期。
+
 ## [1.5.0] — 2026-12-05
 
 ### Changed

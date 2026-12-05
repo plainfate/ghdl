@@ -141,6 +141,13 @@ def _download_chunked(url: str, dest: str, size: int, chunk_size: int, threads: 
         with lock:
             errors.append(FetchError(OTHER, "chunk %d gave up" % index))
 
+    def cleanup() -> None:
+        for path in parts + [dest + ".part"]:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+
     workers = []
     for index, (first, last) in enumerate(ranges):
         worker = threading.Thread(target=grab, args=(index, first, last), daemon=True)
@@ -153,18 +160,33 @@ def _download_chunked(url: str, dest: str, size: int, chunk_size: int, threads: 
     for done in workers:
         done.join()
 
+    # A failed chunk leaves its .partN behind; never let assembly trip over a
+    # missing file or report a bare FileNotFoundError to the caller.
+    if errors:
+        cleanup()
+        first_error = errors[0]
+        kind = getattr(first_error, "kind", OTHER)
+        raise FetchError(kind, "chunk failed: %s" % (first_error,))
+    missing = [part for part in parts if not os.path.exists(part)]
+    if missing:
+        cleanup()
+        raise FetchError(SIZE, "chunk output missing (%d of %d)" % (len(missing), len(parts)))
+
     tmp = dest + ".part"
-    with open(tmp, "wb") as out:
-        for part in parts:
-            with open(part, "rb") as handle:
-                while True:
-                    block = handle.read(1 << 20)
-                    if not block:
-                        break
-                    out.write(block)
-            os.remove(part)
-    if os.path.getsize(tmp) != size:
-        os.remove(tmp)
-        raise FetchError(SIZE, "assembled size mismatch")
-    os.replace(tmp, dest)
+    try:
+        with open(tmp, "wb") as out:
+            for part in parts:
+                with open(part, "rb") as handle:
+                    while True:
+                        block = handle.read(1 << 20)
+                        if not block:
+                            break
+                        out.write(block)
+                os.remove(part)
+        if os.path.getsize(tmp) != size:
+            raise FetchError(SIZE, "assembled size mismatch")
+        os.replace(tmp, dest)
+    except Exception:
+        cleanup()
+        raise
     return size
