@@ -39,6 +39,8 @@ python -m ghdl verify owner/repo -d <仓库名> --verify sha1
 | 只下大文件 | `ghdl get owner/repo --min-size 10000000` |
 | 先看计划不下 | `ghdl get owner/repo --dry-run` |
 | 断点续传 | 原样再跑一次，已下完的自动跳过 |
+| 只下小于 50 MB 的文件 | `ghdl get owner/repo --max-size 50M` |
+| 只要 PDF 和 Markdown | `ghdl get owner/repo --include '*.pdf' --include '*.md'` |
 | 只重试上次失败的 | `ghdl get owner/repo --retry-failed` |
 | 看哪个镜像快 | `ghdl mirrors owner/repo` |
 | 加自己的镜像 | `ghdl get owner/repo --mirror mine=https://host/{owner}/{repo}/{ref}/{path}` |

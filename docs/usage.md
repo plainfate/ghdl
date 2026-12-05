@@ -20,23 +20,23 @@ ghdl get owner/repo@v1.2.0          # 指定分支/tag/提交
 
 | 参数 | 说明 | 例子 |
 |---|---|---|
-| `--include` | 逗号分隔的通配符；不含 `/` 时匹配**文件名**，含 `/` 时匹配**完整路径** | `--include "*.pdf,*.md"` |
-| `--exclude` | 同上，用于跳过 | `--exclude "*.7z*,*.zip"` |
-| `--min-size` / `--max-size` | 按字节过滤 | `--min-size 1000000` |
+| `--include` | 通配符，**可重复**；不含 `/` 时匹配文件名，含 `/` 时匹配完整路径 | `--include "*.pdf" --include "*.md"` |
+| `--exclude` | 同上，用于跳过，可重复 | `--exclude "*.zip" --exclude "*.7z*"` |
+| `--min-size` / `--max-size` | 按大小过滤，支持 `10M`、`1.5G`、`500K` | `--max-size 50M` |
 | `--limit` | 只处理前 N 个文件（测试用） | `--limit 20` |
 
 ### 下载行为
 
 | 参数 | 默认 | 说明 |
 |---|---|---|
-| `-o, --dest` | `./<仓库名>` | 目标目录 |
-| `--threads` | `auto` | 并发数；数字则固定，`auto` 在 8–64 之间自动爬 |
+| `-o, -d, --dest` | `./<仓库名>` | 目标目录 |
+| `-j, --threads` | `auto` | 并发数；数字则固定，`auto` 在 8–64 之间自动爬 |
 | `--verify` | `size` | 已有文件的判定：`none`（只存在）/`size`（大小一致）/`sha1`（内容一致） |
-| `--yes` | 关 | 跳过开始前的确认 |
-| `--dry-run` | 关 | 只打印计划 |
+| `-y, --yes` | 关 | 跳过开始前的确认 |
+| `-n, --dry-run` | 关 | 只打印计划 |
 | `--retry-failed` | 关 | 只重试 `DEST/.ghdl/failed.txt` 里的文件 |
-| `--quiet` | 关 | 不输出进度 |
-| `--log FILE` | 无 | 进度同时追加写入文件（5 MiB 轮转） |
+| `-q, --quiet` | 关 | 不输出进度 |
+| `-l, --log FILE` | 无 | 进度同时追加写入文件（5 MiB 轮转） |
 | `--order` | `size-asc` | 下载顺序：`size-asc` / `size-desc` / `path` |
 
 ### 镜像
@@ -84,27 +84,36 @@ ghdl get owner/repo --retry-failed
 
 ```powershell
 ghdl verify owner/repo -d <目录>                  # 比大小（快）
-ghdl verify owner/repo -d <目录> --verify sha1    # 比内容（慢，等价 git hash-object）
-ghdl verify owner/repo -d <目录> --threads 16     # 并行哈希
+ghdl verify owner/repo -d <目录> --check sha1     # 比内容（慢，等价 git hash-object）
+ghdl verify owner/repo -d <目录> -j 16            # 并行哈希
 ghdl verify owner/repo -d <目录> --json           # 机器可读
+ghdl verify owner/repo -d <目录> --all            # 校验整个仓库（默认只校验下载时选过的）
 ```
+
+**只校验你下过的部分**：`ghdl get` 会把本次选择的文件写进 `DEST/.ghdl/selected.txt`，
+`verify` 默认只比对这份清单。这样用 `--include` 下了一部分之后，
+不会莫名其妙报"几千个文件缺失"。要看整个仓库的完整性，加 `--all`。
 
 输出：
 
 ```
-已检查 8378 个文件：8377 个正常（19.5 GiB），1 个有问题，用时 41.2 秒
+只校验上次下载选择过的 10 个文件（--all 校验整个仓库）
+已检查 10 个文件：10 个正常（58.8 KiB），0 个有问题，用时 0.0 秒
+```
+
+有问题时会逐条列出：
+
+```
   缺失        D 政治经济学/1-50.docx (87.6 KiB)
 ```
 
 `--json` 输出：
 
 ```json
-{"checked": 8378, "ok": 8377, "problems": [{"state": "missing", "path": "...", "size": 89685}]}
+{"checked": 10, "ok": 10, "problems": []}
 ```
 
 `state` 取值：`missing`（缺失）、`size`（大小不符）、`sha`（内容不符）。
-
----
 
 ## list —— 看目录（不下载）
 
@@ -197,6 +206,7 @@ DEST/
 └── .ghdl/
     ├── failed.txt       失败清单：路径<TAB>原因
     ├── renamed.txt      被改名的文件对照（Windows）
+    ├── selected.txt     本次选择的文件清单（verify 默认按它校验）
     └── control          运行中写命令的小文件
 ```
 

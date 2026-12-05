@@ -279,6 +279,7 @@ def apply(args) -> list[str]:
     if getattr(args, "pin", None) and not getattr(args, "mirror_strategy", None):
         args.mirror_strategy = "pin"
     args.config_source = str(source) if source else ""
+    args._settings = settings        # subcommands may need a default (e.g. verify mode)
     return used
 
 

@@ -4,6 +4,32 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.3.0] — 2026-12-05
+
+命令行体验优化，向后兼容（旧写法仍然可用）。
+
+### Added
+- **短选项**：`-j`（并发）、`-y`（跳过确认）、`-n`（只看计划）、`-q`（静默）、
+  `-l`（日志文件）、`-T`（token）、`-d`（get 的目标目录，与 `-o` 等价）。
+- **`--include` / `--exclude` 可重复**：`--include '*.pdf' --include '*.md'`，
+  原来的逗号写法继续有效。
+- **人类可读的大小**：`--min-size 1M`、`--max-size 50M`、`--chunk-size 8M`、
+  `--rotate-every 200M`，也接受 `1.5G`、`500K`、`2GiB`。
+- **`verify --check size|sha1`**（`--mode` 亦可），取代含义含糊的 `--verify`；
+  旧写法仍被接受但不显示在帮助里。
+- **`verify` 默认只校验下载时选过的文件**（读 `DEST/.ghdl/selected.txt`），
+  新增 `--all` 校验整个仓库。这样部分下载后不会再报一堆"缺失"。
+- **`doctor --json`**：机器可读的体检结果。
+- **每个子命令都支持 `--version`**（之前只有 `ghdl --version`）。
+- `get` / `verify` 的 `--help` 末尾增加可直接复制的示例。
+
+### Changed
+- `--token` 与 `--api-mirror` 从"高级参数"移到常规帮助里（国内用户几乎一定会用到）。
+- `--help` 的示例使用 RawDescriptionHelpFormatter，分行显示而不是挤成一段。
+
+### Note
+- 测试 75 → 90（新增 15 个参数解析用例）。
+
 ## [1.2.3] — 2026-12-05
 
 ### Removed

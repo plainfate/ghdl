@@ -15,6 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from ._version import __version__
 from . import api as api_mod
+from . import arghelp
 from . import messages
 from . import config as config_mod
 from . import gitmeta
@@ -182,7 +183,8 @@ def confirm_plan(dest: str, files: int, total: int, yes: bool) -> bool | None:
 # ---------------------------------------------------------------- commands
 def cmd_list(args) -> int:
     api, sha, entries = build_api(args)
-    entries = match_paths(entries, args.include, args.exclude)
+    entries = match_paths(entries, arghelp.join_globs(args.include),
+                          arghelp.join_globs(args.exclude))
     if args.limit:
         entries = entries[: args.limit]
     if args.json:
@@ -235,7 +237,8 @@ def cmd_get(args) -> int:
     dest = args.dest or args.repo
     api, sha, entries = build_api(args, quiet=args.quiet)
     ref = default_ref(api, args.owner, args.repo, args.ref)
-    entries = match_paths(entries, args.include, args.exclude)
+    entries = match_paths(entries, arghelp.join_globs(args.include),
+                          arghelp.join_globs(args.exclude))
     if args.min_size:
         entries = [e for e in entries if e.size >= args.min_size]
     if args.max_size:
@@ -339,7 +342,22 @@ def cmd_get(args) -> int:
 
 def cmd_verify(args) -> int:
     api, sha, entries = build_api(args)
-    entries = match_paths(entries, args.include, args.exclude)
+    entries = match_paths(entries, arghelp.join_globs(args.include),
+                          arghelp.join_globs(args.exclude))
+
+    # A partial download (--include/--max-size/--limit) must not turn into
+    # "thousands of files missing": check what was actually requested.
+    selected_path = os.path.join(args.dest, pool.STATE_DIR, pool.SELECTED_FILE)
+    if not args.all and os.path.exists(selected_path):
+        try:
+            with open(selected_path, encoding="utf-8") as handle:
+                wanted = {line.strip() for line in handle if line.strip()}
+        except OSError:
+            wanted = set()
+        if wanted:
+            entries = [e for e in entries if e.path in wanted]
+            print(m("verify.subset", count=len(entries)), flush=True)
+
     if args.limit:
         entries = entries[: args.limit]
     if not entries:
@@ -348,7 +366,8 @@ def cmd_verify(args) -> int:
 
     def check(entry):
         path = local_path(args.dest, entry.path)
-        return entry, check_file(path, entry.size, entry.sha, args.verify)
+        mode = args.check or getattr(args, "_settings", {}).get("verify") or "size"
+        return entry, check_file(path, entry.size, entry.sha, mode)
 
     workers = args.threads
     if workers in (None, "auto"):
@@ -511,18 +530,21 @@ def build_parser(advanced: bool = False) -> argparse.ArgumentParser:
     def common(sub):
         opt(sub, "repo", help="help.repo")
         opt(sub, "--ref", default="HEAD", help="help.ref")
-        opt(sub, "--include", default=None,
+        opt(sub, "--include", action="append", default=None, metavar="GLOB",
             help="help.include")
-        opt(sub, "--exclude", default=None, help="help.exclude")
+        opt(sub, "--exclude", action="append", default=None, metavar="GLOB",
+            help="help.exclude")
         opt(sub, "--limit", type=int, default=0, help="help.limit")
         opt(sub, "--timeout", type=float, default=None, help="help.timeout")
-        opt(sub, "--token", default=None, help="GitHub token (or GITHUB_TOKEN)", adv=True)
-        opt(sub, "--api-mirror", default=None, adv=True,
-            help="override the GitHub API base (may include a proxy prefix)")
+        opt(sub, "--token", "-T", default=None,
+            help="GitHub token (or GITHUB_TOKEN)")
+        opt(sub, "--api-mirror", default=None,
+            help="help.api_mirror")
         opt(sub, "--cache-dir", default=os.path.join(tempfile.gettempdir(), "ghdl-cache"),
             adv=True, help="where to cache tree listings (default: %(default)s)")
         opt(sub, "--no-cache", action="store_true", adv=True,
             help="ignore and skip the tree cache")
+        opt(sub, "--version", action="version", version="ghdl " + __version__)
         opt(sub, "--config", default=None, adv=True, help="config file to read (default: auto)")
         opt(sub, "--no-config", action="store_true", adv=True,
             help="ignore any config file")
@@ -539,39 +561,53 @@ def build_parser(advanced: bool = False) -> argparse.ArgumentParser:
     subs = parser.add_subparsers(dest="command")
     parser._ghdl_subs = []
 
-    get = subs.add_parser("get", help="download a tree")
+    get = subs.add_parser(
+        "get",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        help="download a tree")
     common(get)
     mirror_options(get)
-    opt(get, "-o", "--dest", default=None,
+    opt(get, "-o", "-d", "--dest", default=None, metavar="DIR",
         help="help.dest")
-    opt(get, "--threads", default=None, help="help.threads")
+    opt(get, "--threads", "-j", default=None, help="help.threads")
     opt(get, "--verify", choices=("none", "size", "sha1"), default=None,
         help="help.verify")
-    opt(get, "--yes", action="store_true", help="help.yes")
+    opt(get, "--yes", "-y", action="store_true", help="help.yes")
     opt(get, "--retry-failed", action="store_true",
         help="help.retry_failed")
     opt(get, "--no-probe", action="store_true",
         help="help.no_probe")
-    opt(get, "--dry-run", action="store_true", help="help.dry_run")
-    opt(get, "--quiet", action="store_true", help="help.quiet")
+    opt(get, "--dry-run", "-n", action="store_true", help="help.dry_run")
+    opt(get, "--quiet", "-q", action="store_true", help="help.quiet")
     opt(get, "--lang", choices=("en", "zh"), default=None,
         help="help.lang")
-    opt(get, "--log", default=None, help="help.log")
-    opt(get, "--min-size", type=int, default=0, help="help.min_size")
-    opt(get, "--max-size", type=int, default=0, help="help.max_size")
+    opt(get, "--log", "-l", default=None, metavar="FILE", help="help.log")
+    opt(get, "--min-size", type=arghelp.parse_size, default=0, metavar="SIZE",
+        help="help.min_size")
+    opt(get, "--max-size", type=arghelp.parse_size, default=0, metavar="SIZE",
+        help="help.max_size")
     opt(get, "--order", choices=("size-asc", "size-desc", "path"), default=None, adv=True,
         help="download order (default: smallest first)")
     opt(get, "--name-policy", choices=("keep", "fullwidth", "skip", "raise"), default=None,
         adv=True, help="how to handle names the OS cannot store (default: platform)")
     opt(get, "--retries", type=int, default=None, adv=True)
-    opt(get, "--chunk-size", type=int, default=None, adv=True,
+    opt(get, "--chunk-size", type=arghelp.parse_size, default=None, adv=True,
         help="bytes per chunk for Range-capable mirrors (0 = one stream per file)")
     opt(get, "--chunk-threads", type=int, default=None, adv=True)
-    opt(get, "--rotate-every", type=int, default=None, metavar="BYTES", adv=True,
+    opt(get, "--rotate-every", type=arghelp.parse_size, default=None, metavar="SIZE",
+        adv=True,
         help="switch to the next mirror after this many bytes")
     opt(get, "--control-file", default=None, metavar="PATH", adv=True,
         help="file watched for live 'switch NAME' / 'strategy NAME' commands "
              "(default: DEST/%s/%s)" % (pool.STATE_DIR, mirrors_mod.CONTROL_FILE))
+    get.epilog = (
+        "examples:\n"
+        "  ghdl get owner/repo                     # into ./repo\n"
+        "  ghdl get owner/repo -o D:\\data -y      # pick the directory, no prompt\n"
+        "  ghdl get owner/repo --include '*.pdf'    # only PDFs\n"
+        "  ghdl get owner/repo --max-size 50M       # skip large files\n"
+        "  ghdl get owner/repo -j 32 -q             # 32 workers, quiet\n"
+        "  ghdl get owner/repo --retry-failed       # only what failed last time\n")
     get.set_defaults(func=cmd_get)
 
     listing = subs.add_parser("list", help="list the tree without downloading")
@@ -579,12 +615,25 @@ def build_parser(advanced: bool = False) -> argparse.ArgumentParser:
     opt(listing, "--json", action="store_true")
     listing.set_defaults(func=cmd_list)
 
-    verify = subs.add_parser("verify", help="compare a local directory with the remote tree")
+    verify = subs.add_parser(
+        "verify",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        help="compare a local directory with the remote tree")
     common(verify)
-    opt(verify, "-d", "--dest", default=".", help="directory to check")
-    opt(verify, "--verify", choices=("size", "sha1"), default=None)
-    opt(verify, "--threads", default=None, help="parallel hashing threads (default: 8)")
+    opt(verify, "-d", "--dest", default=".", metavar="DIR", help="directory to check")
+    opt(verify, "--check", "--mode", dest="check", choices=("size", "sha1"), default=None,
+        help="how to compare: size (fast) or sha1 (reads everything)")
+    opt(verify, "--verify", dest="check", choices=("size", "sha1"),
+        help=argparse.SUPPRESS)          # kept for scripts written before 1.3
+    opt(verify, "--threads", "-j", default=None,
+        help="parallel hashing threads (default: 8)")
     opt(verify, "--json", action="store_true", help="help.json")
+    opt(verify, "--all", action="store_true",
+        help="check the whole repository, not just what the last download selected")
+    verify.epilog = (
+        "examples:\n"
+        "  ghdl verify owner/repo -d repo            # compare sizes (seconds)\n"
+        "  ghdl verify owner/repo -d repo --check sha1   # compare contents\n")
     verify.set_defaults(func=cmd_verify)
 
     mirrors = subs.add_parser("mirrors", help="show or probe mirror endpoints")
@@ -610,6 +659,7 @@ def build_parser(advanced: bool = False) -> argparse.ArgumentParser:
     opt(doctor, "--mirror", "--mirrors", dest="mirror", action="append", default=None)
     opt(doctor, "--pin", default=None)
     opt(doctor, "--mirror-strategy", default=None)
+    opt(doctor, "--json", action="store_true", help="help.json")
     doctor.set_defaults(func=cmd_doctor, cache_dir=None, no_cache=True)
 
     attach = subs.add_parser("attach", help="add .git to a tree downloaded by ghdl")

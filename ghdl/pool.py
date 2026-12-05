@@ -26,6 +26,7 @@ from .verify import OK, check_file
 STATE_DIR = ".ghdl"
 FAILED_FILE = "failed.txt"
 RENAMED_FILE = "renamed.txt"
+SELECTED_FILE = "selected.txt"      # what this run asked for; `verify` uses it
 
 
 def state_dir(root: str) -> str:
@@ -472,8 +473,18 @@ class Downloader:
         return self.stats
 
     def _write_reports(self) -> None:
-        if self.stats.failures or self.stats.renamed:
+        if self.stats.failures or self.stats.renamed or self.files:
             os.makedirs(state_dir(self.root), exist_ok=True)
+        if self.files:
+            # Remember the selection so `verify` can check exactly what was asked
+            # for, instead of reporting every unrequested file as missing.
+            path = os.path.join(state_dir(self.root), SELECTED_FILE)
+            try:
+                with open(path, "w", encoding="utf-8") as handle:
+                    for entry in self.files:
+                        handle.write(entry.path + "\n")
+            except OSError:
+                pass
         if self.stats.failures:
             path = os.path.join(state_dir(self.root), FAILED_FILE)
             with open(path, "w", encoding="utf-8") as handle:
