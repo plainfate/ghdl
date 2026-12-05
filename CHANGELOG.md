@@ -4,6 +4,15 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.6.0] — 2026-12-05
+
+### Changed
+- **许可证改为 AIDL-1.0**（AI-Assisted Development License 1.0）：
+  任何人都可以免费使用、修改、商业化、用于训练模型，无需申请；
+  再分发需保留 `NOTICE` 中的来源声明；以非源码形式分发时需同时提供源码；
+  不得声称本项目是独立创作。`LICENSE`、`NOTICE`、`README`、`CONTRIBUTING`、
+  `pyproject.toml` 已同步。
+
 ## [1.5.2] — 2026-12-05
 
 修 1.5.1 在 Python 3.10 上的回归（CI 三个平台的 py3.10 全红）。

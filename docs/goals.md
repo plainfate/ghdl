@@ -75,11 +75,11 @@ v1.2 曾实现过一套全屏 TUI（主面板 / 文件列表 / 日志 / 镜像�
 现在的交互：逐行进度 + 运行中通过 `DEST/.ghdl/control` 调参（改并发、换镜像、暂停/继续），
 跨平台行为完全一致，也不再需要终端能力探测与降级逻辑。
 
-## 6. P2 · 发布工程（Apache 2.0）
+## 6. P2 · 发布工程（AIDL-1.0）
 
 | 项 | 内容 |
 |---|---|
-| 许可证 | `LICENSE`（Apache 2.0 全文）+ `NOTICE` + `pyproject` 的 `license = "Apache-2.0"` + classifier |
+| 许可证 | `LICENSE`（AIDL-1.0 全文）+ `NOTICE`（来源声明）+ `pyproject` 的 `license = "AIDL-1.0"` |
 | CI | GitHub Actions：Windows/Linux/macOS × Python 3.10–3.13，跑全部测试 |
 | 文档 | 英文 `README.md`（主）+ `README.zh-CN.md` + `docs/usage.md` + `docs/attach.md` |
 | 其它 | `CHANGELOG.md`、`CONTRIBUTING.md`、`.gitignore`、版本号单一来源、退出码文档化 |
@@ -110,7 +110,7 @@ v1.2 曾实现过一套全屏 TUI（主面板 / 文件列表 / 日志 / 镜像�
 1. B1–B7（正确性）
 2. H1–H8（人性化）
 3. attach（元数据）
-5. Apache 2.0 发布工程
+5. AIDL-1.0 发布工程
 6. 质量补齐（测试/CI/ruff）
 ```
 

@@ -176,6 +176,12 @@ python -m unittest discover -s tests -v     # 105 个测试，不需要联网
 
 目录说明见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
-## 许可证
+## License
 
-Apache-2.0，见 [LICENSE](LICENSE)。
+This project is licensed under **AIDL-1.0**: anyone may use, modify,
+commercialize and train on it, free of charge and without asking. If you
+redistribute it, keep the provenance statement; if you ship it in a form other
+than source form, make the source available too; and do not claim it as your own
+independent creation.
+
+See [LICENSE](LICENSE) and [NOTICE](NOTICE).
