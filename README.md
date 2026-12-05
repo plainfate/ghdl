@@ -180,14 +180,16 @@ python -m unittest discover -s tests -v     # 105 个测试，不需要联网
 
 This project is licensed under **AIDL-1.0**: anyone may use, modify,
 commercialize and train on it, free of charge and without asking. If you
-redistribute it, keep the provenance statement; if you ship it in a form other
-than source form, make the source available too; and do not claim it as your own
-independent creation.
+redistribute it, keep the provenance statement, and if you ship it in a form
+other than source form, make available the source of the version you received.
+Do not knowingly present the project, in whole or in substantial part, as your
+own independent creation.
 
 See [LICENSE](LICENSE) and [NOTICE](NOTICE).
 
 一句话版（中文）：
 
 - **你可以**：免费使用、修改、商用，以及拿去训练模型，不用申请。
-- **你需要**：再分发时保留 [NOTICE](NOTICE) 里的来源声明；以非源码形式发布时，同时提供源码。
-- **你不可以**：声称这是你自己独立创作的。
+- **你需要**：再分发时保留 [NOTICE](NOTICE) 里的来源声明；以非源码形式发布时，
+  提供你收到的那一版的源码。
+- **你不可以**：明知而把本项目（整体或实质部分）说成你自己独立创作的。

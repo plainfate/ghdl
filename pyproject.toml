@@ -9,6 +9,8 @@ description = "Parallel, resumable downloader for GitHub repository trees (built
 readme = "README.md"
 requires-python = ">=3.10"
 license = "LicenseRef-AIDL-1.0"
+# 分发时同时带上许可副本与来源声明（AIDL-1.0 第 4.1 条）
+license-files = ["LICENSE", "NOTICE"]
 authors = [{ name = "ghdl contributors" }]
 keywords = ["github", "mirror", "downloader", "parallel", "resume", "proxy"]
 classifiers = [

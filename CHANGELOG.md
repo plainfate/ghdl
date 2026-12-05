@@ -4,6 +4,17 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.6.2] — 2026-12-05
+
+### Changed
+- 同步 AIDL-1.0 的修订版：`LICENSE` 增补 `1.9`（substantial part 改为"数量或质量上
+  构成实质部分"）与 `1.10`（source form 的定义），并重写了序言中关于 4.6 与专利条款的说明。
+- README 的 License 段落改用与 `LICENSE` 附录 A 精确一致的措辞
+  （"make available the source of the version you received"、
+  "Do not knowingly present…, in whole or in substantial part…"），中文摘要同步。
+- `pyproject.toml` 显式声明 `license-files = ["LICENSE", "NOTICE"]`：
+  之前只有 `LICENSE` 进了元数据，`NOTICE` 虽在包里却没被声明。
+
 ## [1.6.1] — 2026-12-05
 
 ### Changed
