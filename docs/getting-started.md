@@ -6,7 +6,7 @@
 > 全部命令在 **Windows PowerShell** 里演示；macOS / Linux 的差别只有安装那一步，
 > 第 1 节末尾单独说明。
 >
-> 对应版本：**ghdl 1.4.0**
+> 对应版本：**ghdl 1.4.1**
 
 ---
 
@@ -787,7 +787,7 @@ ghdl clean -d D:\bigrepo
 照着走完，这些都应该成立：
 
 - [ ] `python --version` 有版本号
-- [ ] `ghdl --version` 显示 `ghdl 1.4.0`
+- [ ] `ghdl --version` 显示 `ghdl 1.4.1`
 - [ ] `ghdl doctor` 最后是 `0 个问题`
 - [ ] `ghdl repos plainfate --limit 5` 能列出仓库和大小
 - [ ] 小仓库下载成功，`D:\test-hw\README` 存在
