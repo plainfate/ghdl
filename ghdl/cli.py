@@ -223,6 +223,10 @@ def cmd_mirrors(args) -> int:
     if sample is None:
         print(m("nothing"), file=sys.stderr)
         return 2
+
+    added = list(getattr(args, "add", None) or [])
+    if added:
+        args.mirror = list(args.mirror or []) + added
     if not args.json:
         print(m("probe.with", path=sample.path, size=human_bytes(sample.size)) + "\n")
     mirror_set = make_mirror_set(args, args.ref)
@@ -235,6 +239,15 @@ def cmd_mirrors(args) -> int:
     else:
         print(mirror_set.describe())
         print("\n" + describe_policy(args))
+
+    if added and getattr(args, "save", False):
+        for spec in added:
+            try:
+                target, _ = config_mod.add_mirror_spec(spec, getattr(args, "config", None))
+                print(m("mirror.saved", spec=spec, path=str(target)))
+            except config_mod.ConfigError as exc:
+                print(m("err.config", err=exc), file=sys.stderr)
+                return 2
     return 0
 
 
@@ -1118,6 +1131,15 @@ def build_parser(advanced: bool = False) -> argparse.ArgumentParser:
     opt(mirrors, "--config", default=None)
     opt(mirrors, "--no-config", action="store_true")
     mirror_options(mirrors)
+    opt(mirrors, "--add", action="append", default=None, metavar="NAME=URL",
+        help="help.mirror_add")
+    opt(mirrors, "--save", action="store_true",
+        help="help.mirror_save")
+    mirrors.epilog = (
+        "examples:\n"
+        "  ghdl mirrors owner/repo                                   # test the built-ins\n"
+        "  ghdl mirrors owner/repo --add 'mine=https://host/{path}'  # test a new one\n"
+        "  ghdl mirrors owner/repo --add 'mine=https://host/{path}' --save   # and keep it\n")
     mirrors.set_defaults(func=cmd_mirrors)
 
     doctor = subs.add_parser("doctor", help="check python, git, API, mirrors and disk")

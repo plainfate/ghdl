@@ -43,7 +43,7 @@ ghdl get owner/repo@v1.2.0          # 指定分支/tag/提交
 
 | 参数 | 说明 |
 |---|---|
-| `--mirror NAME=URL` | 添加镜像，可重复。内置名直接用（`gh-proxy.org`）；自定义模板必须含 `{path}`，可用 `{owner}`/`{repo}`/`{ref}` |
+| `--mirror NAME=URL` | **替换**镜像列表（内置的不再生效），可重复。内置名直接用；模板必须含 `{path}` |
 | `--mirror-strategy` | `failover`（谁快用谁，默认）/ `rotate`（轮流）/ `pin`（只用指定的） |
 | `--pin NAME` | 只用这个镜像 |
 | `--no-probe` | 跳过探测，直接按配置顺序用（启动更快，但可能踩到死镜像） |
@@ -125,7 +125,7 @@ ghdl list owner/repo --json                # path/size/sha
 
 ---
 
-## mirrors —— 测镜像
+## mirrors —— 测镜像 / 加镜像
 
 ```powershell
 ghdl mirrors                    # 列出内置镜像
@@ -133,7 +133,7 @@ ghdl mirrors owner/repo         # 用真实文件实测每个镜像
 ghdl mirrors owner/repo --json  # 机器可读
 ```
 
-输出示例：
+输出：
 
 ```
 用 A5 张春桥/…报告.pdf（575.2 KiB）探测：
@@ -143,11 +143,65 @@ gh-proxy.com       正常           122.1 KB/s  分块=True
 ghm.078465.xyz     正常           101.1 KB/s  分块=True
 direct             不可用           0.0 KB/s  分块=False
 jsdelivr           不可用           0.0 KB/s  分块=False HTTP 403
+
+策略=failover 镜像数=5
 ```
 
 `分块=True` 表示该镜像支持 `Range`，可以用 `--chunk-size` 把一个文件切块并行。
 
----
+### 怎么加自己的镜像
+
+镜像就是一个 URL 模板，必须含 `{path}`，可选 `{owner}` `{repo}` `{ref}`。
+
+**① 测完顺手存下来（推荐）**
+
+```powershell
+ghdl mirrors owner/repo --add "mine=https://你的站点/{owner}/{repo}/{ref}/{path}" --save
+```
+
+```
+mine               正常            47.7 KB/s  分块=True
+策略=failover 镜像数=6
+已写入 mine=https://... → D:\ghdl.toml
+```
+
+会先用真实文件测速，通过后写进配置文件，以后所有命令自动带上。
+
+**② 永久写进配置文件**
+
+```toml
+mirrors = [
+  "gh-proxy.org",
+  "mine=https://你的站点/https://raw.githubusercontent.com/{owner}/{repo}/{ref}/{path}",
+]
+```
+
+**③ 只对这一次命令生效**
+
+```powershell
+ghdl get owner/repo --mirror "mine=https://你的站点/{path}"
+```
+
+> ⚠️ `--mirror` 会**替换**内置列表，不是追加。想保留内置的就要一起写：
+> `--mirror gh-proxy.org --mirror "mine=..."`。
+> 用 `--add` 则是**追加**，内置的仍然在。
+
+### 模板怎么填
+
+| 你手里的站点 | 填这个 |
+|---|---|
+| `https://gh-proxy.org` | `https://gh-proxy.org/https://raw.githubusercontent.com/{owner}/{repo}/{ref}/{path}` |
+| 自建 Cloudflare Worker | `https://my-worker.workers.dev/https://raw.githubusercontent.com/{owner}/{repo}/{ref}/{path}` |
+| 只代理文件路径的服务 | `https://my.host/{path}` |
+| jsDelivr 风格 | `https://cdn.jsdelivr.net/gh/{owner}/{repo}@{ref}/{path}` |
+
+### 常见错误
+
+| 提示 | 原因 |
+|---|---|
+| `mirror template must contain {path}` | 模板少了 `{path}` |
+| `不可用 … HTTP 404` | 模板拼错，站点不认这个路径格式（用浏览器打开那条 URL 看看） |
+| 加了镜像速度没变 | 用了 `--mirror` 却没带内置的，或 `--pin` 指向了别的镜像 |
 
 ## doctor —— 体检
 

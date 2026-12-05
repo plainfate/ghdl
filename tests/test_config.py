@@ -109,6 +109,52 @@ class FileTest(unittest.TestCase):
                 config.load(path)
 
 
+class BomTest(unittest.TestCase):
+    """PowerShell's Out-File/Set-Content prepend a UTF-8 BOM; TOML forbids it."""
+
+    def test_parse_strips_bom(self):
+        data = config.parse("\ufeffmirrors = [\"a\"]\nthreads = 4\n")
+        self.assertEqual(data["mirrors"], ["a"])
+        self.assertEqual(data["threads"], 4)
+
+    def test_load_reads_a_file_written_by_powershell(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "ghdl.toml")
+            with open(path, "wb") as handle:
+                handle.write(b"\xef\xbb\xbf" + b'mirrors = ["gh-proxy.org"]\nthreads = 8\n')
+            settings, source = config.load(path)
+            self.assertEqual(settings["mirrors"], ["gh-proxy.org"])
+            self.assertEqual(settings["threads"], 8)
+
+    def test_mini_parser_strips_bom(self):
+        data = config._mini_toml("\ufeffthreads = 8\n")
+        self.assertEqual(data["threads"], 8)
+
+
+class AddMirrorSpecTest(unittest.TestCase):
+    def test_creates_and_appends(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "ghdl.toml")
+            target, mirrors = config.add_mirror_spec("mine=https://x/{path}", path)
+            self.assertTrue(os.path.exists(str(target)))
+            self.assertEqual(mirrors, ["mine=https://x/{path}"])
+            _, mirrors = config.add_mirror_spec("other=https://y/{path}", path)
+            self.assertEqual(mirrors, ["mine=https://x/{path}", "other=https://y/{path}"])
+
+    def test_does_not_duplicate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "ghdl.toml")
+            config.add_mirror_spec("mine=https://x/{path}", path)
+            _, mirrors = config.add_mirror_spec("mine=https://x/{path}", path)
+            self.assertEqual(mirrors, ["mine=https://x/{path}"])
+
+    def test_rejects_bad_spec(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "ghdl.toml")
+            with self.assertRaises(config.ConfigError):
+                config.add_mirror_spec("broken=https://x/no-placeholder", path)
+
+
 class ApplyTest(unittest.TestCase):
     def _args(self, **kwargs):
         base = dict(mirror=None, mirror_strategy=None, pin=None, threads=None, verify=None,

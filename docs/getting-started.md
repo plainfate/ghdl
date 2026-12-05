@@ -525,20 +525,58 @@ jsdelivr           不可用           0.0 KB/s  分块=False HTTP 403
 
 ### 加自己的镜像
 
+镜像就是一个网址模板，**必须含 `{path}`**，还可以用 `{owner}` `{repo}` `{ref}`。
+
+**最省事：测完顺手存下来**
+
 ```powershell
-# 名字=模板，模板里必须有 {path}
-ghdl get owner/repo --mirror "mine=https://my.host/{owner}/{repo}/{ref}/{path}"
-
-# 只用这一个
-ghdl get owner/repo --mirror mine=https://my.host/{path} --pin mine
-
-# 让几个镜像轮流分担
-ghdl get owner/repo --mirror gh-proxy.org --mirror ghm.078465.xyz --mirror-strategy rotate
+ghdl mirrors owner/repo --add "mine=https://你的站点/{owner}/{repo}/{ref}/{path}" --save
 ```
+
+```
+mine               正常            47.7 KB/s  分块=True
+已写入 mine=https://... → D:\ghdl.toml
+```
+
+**只对这一次生效**
+
+```powershell
+ghdl get owner/repo --mirror "mine=https://你的站点/{path}"
+```
+
+> ⚠️ `--mirror` 是**替换**内置列表，不是追加。想保留内置的就一起写：
+> `--mirror gh-proxy.org --mirror "mine=..."`。
+> `--add` 是**追加**，内置的还在。
+
+**永久写进配置文件**（`ghdl init` 生成的那个 `ghdl.toml`）
+
+```toml
+mirrors = [
+  "gh-proxy.org",
+  "mine=https://你的站点/https://raw.githubusercontent.com/{owner}/{repo}/{ref}/{path}",
+]
+```
+
+**模板怎么填**：大部分 gh-proxy 类站点的规则是"把 GitHub 的 raw 地址整个贴在站点后面"：
+
+| 站点 | 模板 |
+|---|---|
+| `https://gh-proxy.org` | `https://gh-proxy.org/https://raw.githubusercontent.com/{owner}/{repo}/{ref}/{path}` |
+| 自建 Worker | `https://my-worker.workers.dev/https://raw.githubusercontent.com/{owner}/{repo}/{ref}/{path}` |
+| 只代理文件路径 | `https://my.host/{path}` |
+
+**报错对照**：
+
+| 提示 | 原因 |
+|---|---|
+| `mirror template must contain {path}` | 模板少了 `{path}` |
+| `不可用 … HTTP 404` | 模板拼错了，浏览器打开那条 URL 试一下 |
 
 | 参数 | 作用 |
 |---|---|
-| `--mirror NAME=URL` | 添加镜像，可重复；也可以直接写内置名 |
+| `--add NAME=URL` | 在 `ghdl mirrors` 上**追加**一个镜像来测速（内置的仍在） |
+| `--save` | 把 `--add` 的镜像写进配置文件 |
+| `--mirror NAME=URL` | 给 `ghdl get` 用：**替换**镜像列表，可重复 |
 | `--pin NAME` | 只用这个（等价于 `--mirror-strategy pin`） |
 | `--mirror-strategy` | `failover`（谁快用谁，默认）/ `rotate`（轮流）/ `pin` |
 | `--no-probe` | 跳过测速，直接按配置顺序用（启动更快） |

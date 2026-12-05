@@ -4,6 +4,25 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.4.2] — 2026-12-05
+
+### Added
+- **`ghdl mirrors --add NAME=URL --save`**：追加一个镜像、当场用真实文件测速，
+  通过后写进 `ghdl.toml`。之前要加镜像只能手改配置文件或整段替换内置列表。
+- `--add` 是**追加**（内置镜像仍然有效），而 `--mirror` 是**替换**，
+  帮助文本里写清了这个区别。
+
+### Fixed
+- 配置文件不是 UTF-8 时直接报 `invalid TOML`。现在读文件先按 UTF-8（容忍 BOM），
+  失败再按 GBK 重试——覆盖 PowerShell 的 `Out-File -Encoding utf8`（带 BOM）、
+  `Out-File`/`>`（UTF-16LE）以及记事本"ANSI"另存（中文系统为 GBK）这几种情况。
+- `ghdl config set mirrors ...` 与 `add_mirror_spec` 在目标文件不存在时抛错；
+  现在会新建文件。
+- 写入前校验每个镜像模板，`--save` 不会把 `{path}` 缺失的错误模板存进配置。
+
+### Note
+- 测试 110 → 116（新增 BOM/GBK 读取与 `add_mirror_spec` 用例）。
+
 ## [1.4.1] — 2026-12-05
 
 ### Documentation

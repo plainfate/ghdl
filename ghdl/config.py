@@ -84,6 +84,19 @@ def candidates() -> list[Path]:
     return [Path.cwd() / FILENAME, user_config_path()]
 
 
+def read_text(path: Path) -> str:
+    """Read a config file whatever a Windows editor saved it as.
+
+    ``ghdl`` itself always writes UTF-8 without a BOM, but files touched by
+    PowerShell (BOM) or Notepad in ANSI mode (GBK on a Chinese system) would
+    otherwise fail to parse with a cryptic TOML error.
+    """
+    try:
+        return path.read_text(encoding="utf-8-sig")
+    except UnicodeDecodeError:
+        return path.read_text(encoding="gbk", errors="replace")
+
+
 def discover() -> Path | None:
     for path in candidates():
         if path.is_file():
@@ -97,17 +110,17 @@ def load(path: str | None = None) -> tuple[dict, Path | None]:
         target = Path(path).expanduser()
         if not target.is_file():
             raise ConfigError("config file not found: %s" % target)
-        text = target.read_text(encoding="utf-8")
-        return validate(parse(text)), target
+        return validate(parse(read_text(target))), target
     found = discover()
     if found is None:
         return validate({}), None
-    return validate(parse(found.read_text(encoding="utf-8"))), found
+    return validate(parse(read_text(found))), found
 
 
 # ------------------------------------------------------------------ parsing
 def parse(text: str) -> dict:
     """Parse the config file (``tomllib`` when available, else a small subset)."""
+    text = text.lstrip("\ufeff")      # PowerShell writes a BOM; TOML does not allow it
     if _toml is not None:
         try:
             return _toml.loads(text)
@@ -182,6 +195,7 @@ def _mini_toml(text: str) -> dict:  # pragma: no cover - Python 3.10 only
     blank lines, quoted and bare strings, ints/floats/booleans, and — crucially —
     **arrays spanning several lines**, which the starter template uses.
     """
+    text = text.lstrip("\ufeff")
     data: dict = {}
     lines = text.splitlines()
     index = 0
@@ -314,11 +328,39 @@ def read_raw(path: str | None = None) -> tuple[dict, Path | None]:
         target = Path(path).expanduser()
         if not target.is_file():
             raise ConfigError("config file not found: %s" % target)
-        return parse(target.read_text(encoding="utf-8")), target
+        return parse(read_text(target)), target
     found = discover()
     if found is None:
         return {}, None
-    return parse(found.read_text(encoding="utf-8")), found
+    return parse(read_text(found)), found
+
+def add_mirror_spec(spec: str, path: str | None = None) -> tuple[Path, list[str]]:
+    """Append a mirror spec to the config file, creating it when needed."""
+    if path and not Path(path).expanduser().is_file():
+        raw, source = {}, None
+    else:
+        raw, source = read_raw(path)
+    mirrors = raw.get("mirrors")
+    if isinstance(mirrors, str):
+        mirrors = [mirrors]
+    mirrors = list(mirrors or [])
+    if spec not in mirrors:
+        mirrors.append(spec)
+    raw["mirrors"] = mirrors
+    settings = {**validate({}), **raw}
+    settings["mirrors"] = mirrors
+    validate(settings)
+    # Reject a spec the downloader could not use, before it reaches the file.
+    from . import mirrors as mirrors_mod
+    for spec in mirrors:
+        try:
+            mirrors_mod.parse_spec(spec)
+        except mirrors_mod.MirrorSpecError as exc:
+            raise ConfigError(str(exc)) from exc
+    target = source or (Path(path).expanduser() if path else user_config_path())
+    write_settings(str(target), settings)
+    return Path(target), mirrors
+
 
 def write_template(path: str) -> Path:
     target = Path(path).expanduser()
